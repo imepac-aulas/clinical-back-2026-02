@@ -1,0 +1,62 @@
+spring:
+  application:
+    name: ms-atendimento
+
+  # Banco: suba com "docker compose up -d" dentro da pasta ms-atendimento
+  # (Postgres 16 exposto na porta 5433). Pode sobrescrever via variáveis de ambiente.
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/db_atendimento}
+    username: ${DB_USER:atendimento}
+    password: ${DB_PASSWORD:atendimento}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: America/Sao_Paulo
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  port: ${SERVER_PORT:8083}
+
+# Conexão com o ms-estoque (baixa de insumos). Desligada por padrão.
+estoque:
+  enabled: ${ESTOQUE_ENABLED:false}
+  url: ${ESTOQUE_URL:http://localhost:8084}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+
+# Integração com o MS Administrativo. Desativada por padrão.
+# IDs nas rotas documentadas pelo Administrativo são Long; não converta UUID automaticamente.
+administrativo:
+  enabled: ${ADMINISTRATIVO_ENABLED:false}
+  url: ${ADMINISTRATIVO_URL:http://localhost:8081}
+  keycloak:
+    token-url: ${ADMINISTRATIVO_KEYCLOAK_TOKEN_URL:http://localhost:8180/realms/clinical/protocol/openid-connect/token}
+    client-id: ${ADMINISTRATIVO_KEYCLOAK_CLIENT_ID:}
+    client-secret: ${ADMINISTRATIVO_KEYCLOAK_CLIENT_SECRET:}
+
+# Integração com o MS Agendamento (confere o item e marca REALIZADO ao finalizar). Desativada por padrão.
+agendamento:
+  enabled: ${AGENDAMENTO_ENABLED:false}
+  url: ${AGENDAMENTO_URL:http://localhost:8082}
+
+# Integração com o financeiro (ms-fatceira). Desativada por padrão; contrato ainda a combinar com o grupo.
+financeiro:
+  enabled: ${FINANCEIRO_ENABLED:false}
+  url: ${FINANCEIRO_URL:http://localhost:8085}
+  caminho: ${FINANCEIRO_CAMINHO:/api/faturamentos}

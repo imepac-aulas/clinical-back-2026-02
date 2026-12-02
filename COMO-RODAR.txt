@@ -1,0 +1,20 @@
+COMO RODAR O MS-ATENDIMENTO
+===========================
+Portas: banco Postgres = 5433 | API = 8083
+
+0) Precisa do JDK 25 (IntelliJ: File > Project Structure > Project SDK = 25).
+
+1) Abra o Docker Desktop e espere ele ficar "running".
+
+2) Entre na pasta ms-atendimento e de dois cliques em:  rodar-banco.bat
+   (sobe o Postgres pelo terminal - nao use o botao play do docker-compose
+    no IntelliJ, ele pode quebrar se o caminho tiver acento ou espaco)
+
+3) No IntelliJ: abra o pom.xml da RAIZ como projeto Maven, espere baixar as
+   dependencias e rode a configuracao "ApplicationAtendimento" (botao verde).
+
+4) Abra: http://localhost:8083/swagger-ui.html
+
+Se o Maven estiver instalado no PATH, o rodar-tudo.bat faz os passos 2 e 3 juntos.
+
+Zerar o banco (apaga os dados):  docker compose down -v   (dentro de ms-atendimento)

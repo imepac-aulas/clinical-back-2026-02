@@ -12,9 +12,9 @@ import org.springframework.context.annotation.Configuration;
                 description = """
             Documentação do Microsserviço de Atendimento.
 
-            ## Diagrama do Microsserviço
-
-            ![Diagrama do MS Atendimento](http://localhost:8080/diagrama.jpeg)
+            Fluxo básico: criar **prontuário** → iniciar **atendimento** → registrar
+            registros clínicos, diagnósticos, prescrições, solicitações de exame e insumos →
+            **finalizar** o atendimento → lançar e **publicar** resultados de exame.
             """
         )
 )
