@@ -52,7 +52,6 @@ public class SolicitacaoExameService {
         return mapper.toResponse(buscarEntidade(id));
     }
 
-    /** Substitui diagnóstico de origem, indicação clínica e itens. */
     @Transactional
     public SolicitacaoExameResponse atualizar(UUID id, SolicitacaoExameRequest req) {
         SolicitacaoExame s = buscarEntidade(id);

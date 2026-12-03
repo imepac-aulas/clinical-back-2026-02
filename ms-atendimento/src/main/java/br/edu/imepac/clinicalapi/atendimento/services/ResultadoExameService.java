@@ -23,11 +23,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Resultados de exame podem ser lançados mesmo após o atendimento ser finalizado
- * (o laudo costuma chegar depois), mas não em atendimentos cancelados.
- * Resultado PUBLICADO não pode mais ser alterado nem excluído.
- */
 @Service
 @RequiredArgsConstructor
 public class ResultadoExameService {

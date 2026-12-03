@@ -135,8 +135,8 @@ Tudo vem **desligado**: o serviço sobe e funciona sozinho. Para ligar um setor,
 |---|---|---|
 | Administrativo | `ADMINISTRATIVO_ENABLED=true`, `ADMINISTRATIVO_URL` (padrão `http://localhost:8081`), `ADMINISTRATIVO_KEYCLOAK_TOKEN_URL`, `ADMINISTRATIVO_KEYCLOAK_CLIENT_ID`, `ADMINISTRATIVO_KEYCLOAK_CLIENT_SECRET` | Confere paciente (ao criar prontuário), médico (ao iniciar atendimento e em diagnóstico de outro médico) e procedimento (atendimento e itens de exame) |
 | Agendamento | `AGENDAMENTO_ENABLED=true`, `AGENDAMENTO_URL` (padrão `http://localhost:8082`) | Ao iniciar, confere o item de agendamento (existe, não está cancelado, é do mesmo paciente do prontuário). Ao finalizar, marca o agendamento como `REALIZADO` |
-| Financeiro | `FINANCEIRO_ENABLED=true`, `FINANCEIRO_URL` (padrão `http://localhost:8085`), `FINANCEIRO_CAMINHO` (padrão `/api/faturamentos`) | Ao finalizar, envia os dados do atendimento. **Contrato ainda não definido pelo grupo** (rota e corpo são proposta) |
-| Estoque | `ESTOQUE_ENABLED`, `ESTOQUE_URL` | **Não ligar ainda** (ver abaixo) |
+| Financeiro | `FINANCEIRO_ENABLED=true`, `FINANCEIRO_URL` (padrão `http://localhost:8084`), `FINANCEIRO_CAMINHO` (padrão `/api/v1/integracoes/atendimentos/faturamentos`), `FINANCEIRO_DIAS_VENCIMENTO` (padrão 15) | Ao finalizar, envia o faturamento: `valor` = `valorBase` do procedimento no Administrativo, `categoria` CONSULTA ou EXAME e `itens` com os insumos consumidos (`custoUnitario` vindo do Administrativo). Usa token do Keycloak (permissão `integracao-atendimento` no Financeiro) |
+| Estoque | `ESTOQUE_ENABLED`, `ESTOQUE_URL` (padrão `http://localhost:8083`) | Ao registrar consumo com `reservaEstoqueId`, chama `POST /api/reservas/{id}/consumir`. Sem `reservaEstoqueId`, não chama o Estoque |
 
 Comportamento quando ligado:
 - Id que não existe (ou está inativo) no outro setor → **422**. Setor fora do ar → o Atendimento **segue sem conferir** e só
@@ -151,15 +151,17 @@ Comportamento quando ligado:
 É preciso pedir ao grupo do Administrativo um *client* `ms-atendimento` no realm `clinical`. A rota
 `GET /procedimentos/{id}` tem permissão própria (confirmar com eles). Nunca coloque o segredo no Git.
 
-**Estoque — pendente:** o ms-estoque baixa por **reserva** (`POST /api/reservas/{id}/consumir`), com ids UUID e
-`agendamentoId` UUID, enquanto o Agendamento usa ids numéricos. Não existe rota para dar baixa por insumo, então o
-`EstoqueClient` (que chama `POST /insumos/{id}/baixa`) é só um esqueleto. Combinar com os grupos de Estoque e
-Agendamento como o consumo registrado aqui chega ao estoque antes de ligar.
+**Estoque:** o ms-estoque consome por **reserva** (UUID), criada pelo Agendamento. O Atendimento só consome se o
+`reservaEstoqueId` for informado no consumo. O Estoque consome a reserva inteira (o kit), não um insumo avulso.
+
+**Financeiro — acesso:** o token precisa da audiência `financeiro-api` e da permissão `integracao-atendimento`; o Atendimento
+usa o mesmo client `ms-atendimento` do Keycloak. O `insumo` é consultado em `GET /insumos/{id}` no Administrativo
+(permissão `INSUMO_CONSULTAR`). Se o Administrativo estiver desligado ou fora do ar, o faturamento não é enviado.
 
 **Ainda não conferidos:** `responsavelId` e `autorId` (quem registrou), porque o contrato do Administrativo não tem
 rota de funcionário para integração.
 
-**Portas sugeridas:** Administrativo 8081 · Agendamento 8082 · Atendimento 8083 · Estoque 8084 · Financeiro 8085.
+**Portas dos contratos:** Administrativo 8081 · Agendamento 8082 · Estoque 8083 · Financeiro 8084. O Atendimento usa 8083 por padrão e coincide com o Estoque: ao rodar os dois juntos, defina `SERVER_PORT` (por exemplo 8086).
 
 ## Estrutura
 

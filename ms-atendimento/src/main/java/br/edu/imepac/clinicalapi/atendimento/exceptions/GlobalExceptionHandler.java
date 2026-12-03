@@ -65,7 +65,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErroResponse> inesperado(Exception ex, HttpServletRequest req) {
-        // Exceções do próprio Spring MVC (404 de rota, 405 método não suportado etc.)
+
         if (ex instanceof ErrorResponse springErro) {
             HttpStatus status = HttpStatus.valueOf(springErro.getStatusCode().value());
             return resposta(status, ex.getMessage(), req, List.of());

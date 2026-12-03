@@ -8,6 +8,8 @@ import br.edu.imepac.clinicalapi.atendimento.dto.AtendimentoResponse;
 import br.edu.imepac.clinicalapi.atendimento.dto.AtendimentoUpdateRequest;
 import br.edu.imepac.clinicalapi.atendimento.dto.EncerrarAtendimentoRequest;
 import br.edu.imepac.clinicalapi.atendimento.dto.integracao.AtendimentoFinalizadoDTO;
+import br.edu.imepac.clinicalapi.atendimento.dto.integracao.ConsumoFaturavelDTO;
+import br.edu.imepac.clinicalapi.atendimento.repositories.ConsumoInsumoRepository;
 import br.edu.imepac.clinicalapi.atendimento.dto.integracao.ItemAgendamentoResumoDTO;
 import br.edu.imepac.clinicalapi.atendimento.entities.Atendimento;
 import br.edu.imepac.clinicalapi.atendimento.entities.Prontuario;
@@ -27,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -40,6 +43,7 @@ public class AtendimentoService {
     private final AdministrativoClient administrativo;
     private final AgendamentoClient agendamento;
     private final FinanceiroClient financeiro;
+    private final ConsumoInsumoRepository consumoRepository;
 
     @Transactional
     public AtendimentoResponse iniciar(AtendimentoRequest req) {
@@ -64,7 +68,7 @@ public class AtendimentoService {
         }
         Atendimento a = mapper.toEntity(req);
         a.setProntuario(prontuario);
-        a.setPacienteId(prontuario.getPacienteId()); // garante consistência com o prontuário
+        a.setPacienteId(prontuario.getPacienteId());
         a.setStatus(StatusAtendimento.EM_ANDAMENTO);
         if (a.getInicio() == null) {
             a.setInicio(LocalDateTime.now());
@@ -138,13 +142,14 @@ public class AtendimentoService {
         return mapper.toResponse(a);
     }
 
-    /** Avisa agendamento e financeiro só depois do commit, para não avisar de algo que não foi salvo. */
     private void avisarFinalizacao(Atendimento a) {
         AtendimentoFinalizadoDTO dados = new AtendimentoFinalizadoDTO(a.getId(), a.getItemAgendamentoId(),
                 a.getPacienteId(), a.getMedicoId(), a.getProcedimentoId(), a.getInicio(), a.getFim());
+        List<ConsumoFaturavelDTO> consumos = consumoRepository.findByAtendimentoIdOrderByRegistradoEmAsc(a.getId())
+                .stream().map(c -> new ConsumoFaturavelDTO(c.getInsumoId(), c.getQuantidade())).toList();
         Runnable avisos = () -> {
             agendamento.marcarRealizado(dados.itemAgendamentoId(), dados.medicoId());
-            financeiro.notificarFinalizado(dados);
+            financeiro.faturar(dados, consumos);
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

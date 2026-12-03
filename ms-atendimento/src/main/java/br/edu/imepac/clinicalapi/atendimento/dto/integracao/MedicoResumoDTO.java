@@ -3,7 +3,6 @@ package br.edu.imepac.clinicalapi.atendimento.dto.integracao;
 import java.util.List;
 import java.util.UUID;
 
-/** Contrato MedicoResumo publicado pelo MS Administrativo. */
 public record MedicoResumoDTO(
         Long id,
         UUID uuid,

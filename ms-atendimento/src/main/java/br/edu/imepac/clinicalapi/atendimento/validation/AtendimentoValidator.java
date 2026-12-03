@@ -10,7 +10,6 @@ import java.time.LocalDateTime;
 @Component
 public class AtendimentoValidator {
 
-    /** Registros clínicos, prescrições, diagnósticos etc. só podem ser alterados com o atendimento aberto. */
     public void exigirEmAndamento(Atendimento atendimento) {
         if (atendimento.getStatus() != StatusAtendimento.EM_ANDAMENTO) {
             throw new RegraNegocioException(

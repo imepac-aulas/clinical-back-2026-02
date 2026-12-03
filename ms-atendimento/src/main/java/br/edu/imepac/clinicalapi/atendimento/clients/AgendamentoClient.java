@@ -15,10 +15,6 @@ import org.springframework.web.client.RestClientResponseException;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Cliente do MS Agendamento (rotas do README deles; ids numéricos).
- * Desligado por padrão: AGENDAMENTO_ENABLED=true (e AGENDAMENTO_URL, padrão http://localhost:8082).
- */
 @Component
 public class AgendamentoClient {
 
@@ -34,7 +30,6 @@ public class AgendamentoClient {
         this.http = builder.clone().baseUrl(url).build();
     }
 
-    /** Busca o item de agendamento. Devolve null se a integração estiver desligada; 422 se não existir. */
     public ItemAgendamentoResumoDTO buscarItem(Long itemId) {
         if (!enabled) {
             return null;
@@ -52,10 +47,6 @@ public class AgendamentoClient {
         }
     }
 
-    /**
-     * Confere o item ao iniciar o atendimento. Devolve null se a integração estiver desligada ou se o Agendamento
-     * estiver fora do ar (só avisa no log: o atendimento não fica parado). 422 apenas se o item não existir.
-     */
     public ItemAgendamentoResumoDTO conferirItem(Long itemId) {
         try {
             return buscarItem(itemId);
@@ -65,10 +56,6 @@ public class AgendamentoClient {
         }
     }
 
-    /**
-     * Marca o agendamento do item como REALIZADO (melhor esforço: se falhar, só avisa no log).
-     * O agendamento só aceita REALIZADO a partir de CONFIRMADO, então confirma antes se ainda estiver AGENDADO.
-     */
     public void marcarRealizado(Long itemId, Long responsavelId) {
         if (!enabled || itemId == null) {
             return;

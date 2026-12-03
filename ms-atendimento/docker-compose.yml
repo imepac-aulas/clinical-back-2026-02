@@ -1,6 +1,3 @@
-# Banco do ms-atendimento (PostgreSQL próprio, separado dos outros setores).
-#   Só o banco:          docker compose up -d
-#   Banco + aplicação:   docker compose --profile app up -d --build
 services:
   postgres-atendimento:
     image: postgres:16
@@ -36,7 +33,6 @@ services:
       DB_URL: jdbc:postgresql://postgres-atendimento:5432/db_atendimento
       DB_USER: atendimento
       DB_PASSWORD: atendimento
-      # Integrações (todas desligadas por padrão; defina no ambiente ou num .env ao lado deste arquivo)
       ADMINISTRATIVO_ENABLED: ${ADMINISTRATIVO_ENABLED:-false}
       ADMINISTRATIVO_URL: ${ADMINISTRATIVO_URL:-http://host.docker.internal:8081}
       ADMINISTRATIVO_KEYCLOAK_TOKEN_URL: ${ADMINISTRATIVO_KEYCLOAK_TOKEN_URL:-http://host.docker.internal:8180/realms/clinical/protocol/openid-connect/token}
@@ -45,9 +41,9 @@ services:
       AGENDAMENTO_ENABLED: ${AGENDAMENTO_ENABLED:-false}
       AGENDAMENTO_URL: ${AGENDAMENTO_URL:-http://host.docker.internal:8082}
       FINANCEIRO_ENABLED: ${FINANCEIRO_ENABLED:-false}
-      FINANCEIRO_URL: ${FINANCEIRO_URL:-http://host.docker.internal:8085}
+      FINANCEIRO_URL: ${FINANCEIRO_URL:-http://host.docker.internal:8084}
       ESTOQUE_ENABLED: ${ESTOQUE_ENABLED:-false}
-      ESTOQUE_URL: ${ESTOQUE_URL:-http://host.docker.internal:8084}
+      ESTOQUE_URL: ${ESTOQUE_URL:-http://host.docker.internal:8083}
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

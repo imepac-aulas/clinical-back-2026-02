@@ -1,6 +1,4 @@
 @echo off
-REM Sobe o Postgres do ms-atendimento (porta 5433) pelo terminal,
-REM sem depender do botao do IntelliJ (que quebra com acento no caminho).
 cd /d "%~dp0"
 
 docker --version >nul 2>&1

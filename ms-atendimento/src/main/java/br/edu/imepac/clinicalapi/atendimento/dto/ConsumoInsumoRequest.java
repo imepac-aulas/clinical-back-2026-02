@@ -14,6 +14,7 @@ public record ConsumoInsumoRequest(
         @Positive(message = "quantidade deve ser maior que zero")
         @Digits(integer = 9, fraction = 3, message = "quantidade aceita até 9 inteiros e 3 casas decimais")
         BigDecimal quantidade,
-        String justificativa
+        String justificativa,
+        UUID reservaEstoqueId
 ) {
 }

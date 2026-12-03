@@ -16,10 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Registra o consumo de insumos no atendimento.
- * A baixa no estoque é pedida ao ms-estoque pelo EstoqueClient (só na criação do consumo).
- */
 @Service
 @RequiredArgsConstructor
 public class ConsumoInsumoService {
@@ -38,8 +34,8 @@ public class ConsumoInsumoService {
         c.setAtendimento(atendimento);
         mapper.preencher(c, req);
         ConsumoInsumo salvo = repository.save(c);
-        // se o estoque recusar ou cair, a exceção desfaz o consumo
-        estoque.darBaixa(salvo.getInsumoId(), salvo.getQuantidade(), atendimentoId);
+
+        estoque.consumirReserva(req.reservaEstoqueId());
         return mapper.toResponse(salvo);
     }
 

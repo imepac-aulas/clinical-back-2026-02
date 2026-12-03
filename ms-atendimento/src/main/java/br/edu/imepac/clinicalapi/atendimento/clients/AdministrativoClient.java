@@ -1,7 +1,9 @@
 package br.edu.imepac.clinicalapi.atendimento.clients;
 
+import br.edu.imepac.clinicalapi.atendimento.dto.integracao.InsumoResumoDTO;
 import br.edu.imepac.clinicalapi.atendimento.dto.integracao.MedicoResumoDTO;
 import br.edu.imepac.clinicalapi.atendimento.dto.integracao.PacienteResumoDTO;
+import br.edu.imepac.clinicalapi.atendimento.dto.integracao.ProcedimentoResumoDTO;
 import br.edu.imepac.clinicalapi.atendimento.dto.integracao.SituacaoCadastroDTO;
 import br.edu.imepac.clinicalapi.atendimento.exceptions.IntegracaoIndisponivelException;
 import br.edu.imepac.clinicalapi.atendimento.exceptions.RegraNegocioException;
@@ -17,12 +19,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Instant;
-import java.util.Map;
 
-/**
- * Cliente HTTP do contrato de integração do MS Administrativo.
- * As rotas documentadas recebem ID numérico (Long), não UUID.
- */
 @Component
 public class AdministrativoClient {
 
@@ -52,12 +49,6 @@ public class AdministrativoClient {
         this.api = builder.clone().baseUrl(url).build();
         this.identity = builder.clone().build();
     }
-
-    /*
-     * Os métodos exigir* não fazem nada se a integração estiver desligada. Se o Administrativo estiver fora do ar,
-     * o Atendimento segue sem conferir (só avisa no log): ele nunca fica parado por causa de outro setor.
-     * Só recusa quando o Administrativo responde que o registro não existe ou está inativo.
-     */
 
     public void exigirPaciente(Long id) {
         if (!enabled) {
@@ -116,10 +107,19 @@ public class AdministrativoClient {
         return get("/integracao/medicos/{id}/situacao", SituacaoCadastroDTO.class, id);
     }
 
-    /** O contrato publicado possui GET /procedimentos/{id}; o schema é mantido genérico aqui. */
-    public Map buscarProcedimento(Long id) {
+    public ProcedimentoResumoDTO buscarProcedimento(Long id) {
         exigirConfiguracao();
-        return get("/procedimentos/{id}", Map.class, id);
+        return get("/procedimentos/{id}", ProcedimentoResumoDTO.class, id);
+    }
+
+    public InsumoResumoDTO buscarInsumo(Long id) {
+        exigirConfiguracao();
+        return get("/insumos/{id}", InsumoResumoDTO.class, id);
+    }
+
+    public String token() {
+        exigirConfiguracao();
+        return obterToken();
     }
 
     private <T> T get(String path, Class<T> responseType, Long id) {

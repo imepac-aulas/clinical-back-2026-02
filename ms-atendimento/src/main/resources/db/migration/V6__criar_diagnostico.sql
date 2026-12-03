@@ -15,7 +15,6 @@ CREATE TABLE diagnostico (
 CREATE INDEX idx_diagnostico_atendimento ON diagnostico (atendimento_id);
 CREATE INDEX idx_diagnostico_paciente    ON diagnostico (paciente_id);
 
--- Relação "origina": um diagnóstico pode originar 0..* solicitações de exame
 ALTER TABLE solicitacao_exame
     ADD COLUMN diagnostico_id UUID,
     ADD CONSTRAINT fk_solicitacao_exame_diagnostico

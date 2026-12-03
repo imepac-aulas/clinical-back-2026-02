@@ -23,7 +23,6 @@ public class SolicitacaoExame {
     @JoinColumn(name = "atendimento_id", nullable = false)
     private Atendimento atendimento;
 
-    /** Diagnóstico que originou a solicitação (opcional). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "diagnostico_id")
     private Diagnostico diagnostico;

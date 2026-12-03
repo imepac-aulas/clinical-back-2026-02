@@ -1,5 +1,4 @@
 @echo off
-REM Sobe o banco e a aplicacao (precisa do Maven instalado no PATH).
 cd /d "%~dp0"
 
 call "%~dp0rodar-banco-sem-pausa.bat"

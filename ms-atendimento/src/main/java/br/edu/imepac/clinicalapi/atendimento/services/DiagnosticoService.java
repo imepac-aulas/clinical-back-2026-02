@@ -85,7 +85,7 @@ public class DiagnosticoService {
             throw new RegraNegocioException("Informe o CID-10 ou a descrição do diagnóstico");
         }
         if (req.medicoId() != null && !req.medicoId().equals(atendimento.getMedicoId())) {
-            administrativo.exigirMedico(req.medicoId()); // o médico do atendimento já foi conferido ao iniciar
+            administrativo.exigirMedico(req.medicoId());
         }
         d.setMedicoId(req.medicoId() != null ? req.medicoId() : atendimento.getMedicoId());
         d.setCid10(semCid ? null : req.cid10().trim().toUpperCase(Locale.ROOT));

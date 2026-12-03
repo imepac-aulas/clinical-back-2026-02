@@ -47,7 +47,6 @@ public class PrescricaoService {
         return mapper.toResponse(buscarEntidade(id));
     }
 
-    /** Substitui orientações e itens da prescrição. */
     @Transactional
     public PrescricaoResponse atualizar(UUID id, PrescricaoRequest req) {
         Prescricao p = buscarEntidade(id);
