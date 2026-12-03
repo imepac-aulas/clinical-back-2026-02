@@ -38,3 +38,11 @@ build/
 ### Mac OS ###
 .DS_Store
 /.idea/
+
+### Chaves JWT ###
+*.pem
+
+### Variáveis de ambiente (credenciais) ###
+.env
+.env.*
+!.env.example
