@@ -1,0 +1,3 @@
+package br.edu.imepac.clinicalapi.estoque.estoque;
+import jakarta.persistence.*; import lombok.*; import java.util.UUID;
+@Entity @Getter @Setter @NoArgsConstructor @Table(name="tb_localestoque") public class LocalEstoque { @Id @GeneratedValue(strategy=GenerationType.UUID) private UUID id; @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=255) private String nome; @jakarta.validation.constraints.Size(max=255) private String descricao; @jakarta.validation.constraints.Size(max=255) private String localizacao; private UUID unidadeId; @jakarta.validation.constraints.NotNull private Boolean ativo=true; }

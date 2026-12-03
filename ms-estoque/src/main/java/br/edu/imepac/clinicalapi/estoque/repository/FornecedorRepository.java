@@ -1,0 +1,1 @@
+package br.edu.imepac.clinicalapi.estoque.repository; import br.edu.imepac.clinicalapi.estoque.estoque.Fornecedor; import org.springframework.data.jpa.repository.JpaRepository; import java.util.UUID; public interface FornecedorRepository extends JpaRepository<Fornecedor,UUID> {}

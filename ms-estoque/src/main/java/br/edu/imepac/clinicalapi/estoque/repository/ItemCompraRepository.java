@@ -1,0 +1,1 @@
+package br.edu.imepac.clinicalapi.estoque.repository; import br.edu.imepac.clinicalapi.estoque.estoque.ItemCompra; import org.springframework.data.jpa.repository.JpaRepository; import java.util.UUID; public interface ItemCompraRepository extends JpaRepository<ItemCompra,UUID> { java.util.List<ItemCompra> findByCompraId(UUID compraId); }
