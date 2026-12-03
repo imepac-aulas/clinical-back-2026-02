@@ -1,0 +1,51 @@
+services:
+  postgres-atendimento:
+    image: postgres:16
+    container_name: postgres-atendimento
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: db_atendimento
+      POSTGRES_USER: atendimento
+      POSTGRES_PASSWORD: atendimento
+      TZ: America/Sao_Paulo
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_atendimento_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atendimento -d db_atendimento"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ms-atendimento:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: ms-atendimento/Dockerfile
+    container_name: ms-atendimento
+    depends_on:
+      postgres-atendimento:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      DB_URL: jdbc:postgresql://postgres-atendimento:5432/db_atendimento
+      DB_USER: atendimento
+      DB_PASSWORD: atendimento
+      ADMINISTRATIVO_ENABLED: ${ADMINISTRATIVO_ENABLED:-false}
+      ADMINISTRATIVO_URL: ${ADMINISTRATIVO_URL:-http://host.docker.internal:8081}
+      ADMINISTRATIVO_KEYCLOAK_TOKEN_URL: ${ADMINISTRATIVO_KEYCLOAK_TOKEN_URL:-http://host.docker.internal:8180/realms/clinical/protocol/openid-connect/token}
+      ADMINISTRATIVO_KEYCLOAK_CLIENT_ID: ${ADMINISTRATIVO_KEYCLOAK_CLIENT_ID:-}
+      ADMINISTRATIVO_KEYCLOAK_CLIENT_SECRET: ${ADMINISTRATIVO_KEYCLOAK_CLIENT_SECRET:-}
+      AGENDAMENTO_ENABLED: ${AGENDAMENTO_ENABLED:-false}
+      AGENDAMENTO_URL: ${AGENDAMENTO_URL:-http://host.docker.internal:8082}
+      FINANCEIRO_ENABLED: ${FINANCEIRO_ENABLED:-false}
+      FINANCEIRO_URL: ${FINANCEIRO_URL:-http://host.docker.internal:8084}
+      ESTOQUE_ENABLED: ${ESTOQUE_ENABLED:-false}
+      ESTOQUE_URL: ${ESTOQUE_URL:-http://host.docker.internal:8083}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  postgres_atendimento_data:
