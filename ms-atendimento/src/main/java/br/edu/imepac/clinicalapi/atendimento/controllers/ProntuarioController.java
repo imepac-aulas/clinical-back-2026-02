@@ -34,7 +34,7 @@ public class ProntuarioController {
 
     @GetMapping
     @Operation(summary = "Lista prontuários (paginado)")
-    public Page<ProntuarioResponse> listar(@PageableDefault(size = 20, sort = "criadoEm") Pageable pageable) {
+    public Page<ProntuarioResponse> listar(@org.springdoc.core.annotations.ParameterObject @PageableDefault(size = 20, sort = "criadoEm") Pageable pageable) {
         return service.listar(pageable);
     }
 

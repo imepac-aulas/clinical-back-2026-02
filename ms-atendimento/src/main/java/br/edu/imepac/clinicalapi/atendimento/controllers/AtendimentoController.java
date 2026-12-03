@@ -42,7 +42,7 @@ public class AtendimentoController {
             @RequestParam(required = false) Long medicoId,
             @RequestParam(required = false) UUID prontuarioId,
             @RequestParam(required = false) StatusAtendimento status,
-            @PageableDefault(size = 20, sort = "inicio", direction = Sort.Direction.DESC) Pageable pageable) {
+            @org.springdoc.core.annotations.ParameterObject @PageableDefault(size = 20, sort = "inicio", direction = Sort.Direction.DESC) Pageable pageable) {
         return service.listar(pacienteId, medicoId, prontuarioId, status, pageable);
     }
 
