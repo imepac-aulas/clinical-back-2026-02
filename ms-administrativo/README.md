@@ -4,6 +4,87 @@ Este módulo faz parte do projeto `clinicalapi` e segue o pacote base:
 
 `br.edu.imepac.clinicalapi.administrativo`
 
+## Rodar sem os outros serviços (perfil `mock`)
+
+O perfil **`mock`** sobe o ms-administrativo sozinho, já com dados de exemplo. Serve para desenvolver e demonstrar sem depender do PostgreSQL, do Keycloak, do RabbitMQ nem dos outros microsserviços. Só precisa do **JDK 25**.
+
+| Peça real | No perfil `mock` |
+|---|---|
+| PostgreSQL | H2 em memória (modo PostgreSQL). O Flyway roda as migrations e carrega os dados de [`db/mock`](src/main/resources/db/mock/V1000__dados_mock.sql) a cada subida |
+| Keycloak (login e permissões) | Usuário simulado ([`mock/MockSegurancaConfig`](src/main/java/br/edu/imepac/clinicalapi/administrativo/mock/MockSegurancaConfig.java)): sem token você entra como **ADMINISTRADOR**. Os usuários de médicos e funcionários ficam em memória ([`mock/IdentidadeMock`](src/main/java/br/edu/imepac/clinicalapi/administrativo/mock/IdentidadeMock.java)) |
+| RabbitMQ (eventos) | Os eventos da outbox só aparecem no log: `[mock-rabbitmq] adm.events <- paciente.criado ...` |
+
+Fora do perfil `mock` nada muda: `KeycloakProvedorIdentidade` e o `JwtDecoder` do `SecurityConfig` só existem com `@Profile("!mock")`.
+
+### Como subir
+
+Na **raiz do repositório** (onde fica o `mvnw`):
+
+```powershell
+# Windows (PowerShell). Instala o módulo common no repositório local e sobe o administrativo no perfil mock
+.\mvnw.cmd -pl ms-administrativo -am install -DskipTests
+.\mvnw.cmd -pl ms-administrativo spring-boot:run "-Dspring-boot.run.profiles=mock"
+```
+
+```bash
+# Linux / macOS / Git Bash
+./mvnw -pl ms-administrativo -am install -DskipTests
+./mvnw -pl ms-administrativo spring-boot:run -Dspring-boot.run.profiles=mock
+```
+
+O `install` só é necessário na primeira vez ou quando o `common` mudar. Pela IDE, rode `ApplicationAdministrativo` com a variável de ambiente `SPRING_PROFILES_ACTIVE=mock`. Com Docker, use a imagem normal com `-e SPRING_PROFILES_ACTIVE=mock`.
+
+Quando subir, aparece no log:
+
+```text
+[mock-keycloak] 5 funcionário(s) e 6 médico(s) carregados no Keycloak em memória
+```
+
+| O quê | Endereço |
+|---|---|
+| Swagger UI | http://localhost:8081/swagger-ui.html |
+| Saúde do serviço | http://localhost:8081/actuator/health |
+| Console do H2 | http://localhost:8081/h2-console (JDBC URL `jdbc:h2:mem:administrativo_mock`, usuário `sa`, senha vazia) |
+
+Os dados voltam ao estado inicial sempre que o serviço reinicia.
+
+### Login e permissões no modo mock
+
+As regras de acesso são as mesmas do Keycloak (`config/SecurityConfig`). No modo mock, o "token" é só o nome do grupo:
+
+| Header enviado | Quem entra |
+|---|---|
+| nenhum | `admin`, grupo **ADMINISTRADOR** (todas as permissões) |
+| `Authorization: Bearer RECEPCIONISTA` | grupo RECEPCIONISTA. Também valem `ESTOQUISTA`, `RESPONSAVEL_FINANCEIRO`, `MEDICO`, `ADMINISTRADOR` e `SERVICO` (simula a service account do ms-agendamento) |
+| `Authorization: Bearer MEDICO.71460238001` | grupo MEDICO, com login (CPF) `71460238001` |
+| `Authorization: Bearer QUALQUER_OUTRA_COISA` | 401 (token inválido) |
+
+No Swagger UI: **Authorize** → `bearerAuth` → digite só o grupo (ex.: `RECEPCIONISTA`). Para exigir token também sem header (testar o 401), suba com `--mock.usuario-padrao=` vazio ou `MOCK_USUARIO_PADRAO=`.
+
+```bash
+curl http://localhost:8081/medicos
+curl -H "Authorization: Bearer RECEPCIONISTA" http://localhost:8081/funcionarios   # 403: recepcionista não vê funcionários
+curl -H "Authorization: Bearer SERVICO" http://localhost:8081/integracao/medicos/1/situacao
+```
+
+### Dados de exemplo
+
+Todos fictícios, com CPFs e CNPJs de dígitos verificadores válidos: 8 especialidades, 6 médicos, 5 funcionários (um por cargo), 12 pacientes (três menores com responsável legal), 5 convênios, 7 salas, 9 insumos, 7 procedimentos/exames, custos dos médicos e agendas semanais com exceções. Itens inativos aparecem em quase todos os cadastros para testar filtros.
+
+Logins (CPF) para usar com `Bearer GRUPO.<cpf>`:
+
+| Pessoa | Grupo | CPF |
+|---|---|---|
+| Ana Paula Ribeiro | ADMINISTRADOR | `52998224725` |
+| Carla Mendes Souza | RECEPCIONISTA | `12345678909` |
+| Diego Alves Martins | ESTOQUISTA | `93541134780` |
+| Fernanda Costa Rocha | RESPONSAVEL_FINANCEIRO | `39053344705` |
+| Dr. Ricardo Almeida Prado | MEDICO | `71460238001` |
+
+CPFs válidos que ainda não existem nos dados, para testar cadastros novos: `64981723555`, `18645290324`, `57319028441`, `92504731680`.
+
+O teste [`mock/PerfilMockTest`](src/test/java/br/edu/imepac/clinicalapi/administrativo/mock/PerfilMockTest.java) sobe o perfil inteiro e confere os dados, o usuário padrão, o RBAC pelo token mock e cadastros novos.
+
 ## Estrutura principal
 
 ```text
@@ -115,7 +196,7 @@ Login, logout e troca de senha são feitos no Keycloak (tela de login ou endpoin
 
 ### Como funciona
 
-- O Spring Security Resource Server valida o token pelas chaves públicas do realm (JWKS), pela expiração e pelo emissor (`iss`). As roles de `resource_access.ms-administrativo.roles` viram authorities (`config/KeycloakRolesConverter`), e o `preferred_username` vira o nome do usuário (usado na auditoria). Como as roles vão no token, **mudanças de acesso valem a partir do próximo token** (no máximo 15 min).
+- O Spring Security Resource Server valida o token pelas chaves públicas do realm (JWKS), pela expiração, pelo emissor (`iss`) e pela audiência: o `aud` tem que conter `ms-administrativo` (o `KEYCLOAK_CLIENT_ID`), senão é 401. Os clients que chamam a API (`clinical-web` e `ms-agendamento`) têm o mapper `audiencia-ms-administrativo` no `realm-clinical.json`, então o `aud` sai mesmo para quem não tem nenhuma role. Um client novo que precise chamar a API precisa do mesmo mapper. O Keycloak só importa o realm na primeira subida: num Keycloak local já criado, adicione o mapper pelo console (Clients → client → Client scopes → dedicated → Add mapper → Audience) ou recrie o volume `postgres-keycloak-data`. Sem ele, só o usuário sem nenhuma role recebe 401, porque quem tem roles já recebe o `aud` do próprio Keycloak. As roles de `resource_access.ms-administrativo.roles` viram authorities (`config/KeycloakRolesConverter`), e o `preferred_username` vira o nome do usuário (usado na auditoria). Como as roles vão no token, **mudanças de acesso valem a partir do próximo token** (no máximo 15 min).
 - Erros de segurança (401/403) saem no mesmo formato `ErrorResponse` (`config/SegurancaErrorHandler`).
 - Serviço-a-serviço: o ms-agendamento usa **client credentials** com o client `ms-agendamento`; a service account dele tem leitura dos cadastros, `/integracao` e escrita em `/insumos`. O provedor de token (`common/security/ClientCredentialsTokenProvider`) guarda o token até perto de expirar.
 - Swagger UI: http://localhost:8081/swagger-ui.html → botão **Authorize** → `keycloak` (login no Keycloak). Também dá para colar um token em `bearerAuth`:
@@ -134,9 +215,13 @@ curl -s -d grant_type=password -d client_id=clinical-web -d username=admin \
 | `KEYCLOAK_REALM` | `clinical` | Realm |
 | `KEYCLOAK_CLIENT_ID` | `ms-administrativo` | Client das roles e da service account da Admin API |
 | `KEYCLOAK_CLIENT_SECRET` | sem padrão (fora do Docker, `KEYCLOAK_ADMINISTRATIVO_SECRET` do `.env`) | Segredo desse client |
+| `KEYCLOAK_CONNECT_TIMEOUT` | `2s` | Tempo máximo para conectar ao Keycloak (Admin API, token da service account e chaves públicas) |
+| `KEYCLOAK_READ_TIMEOUT` | `5s` | Tempo máximo esperando a resposta do Keycloak; passou disso, a requisição responde 503 |
 | `DB_USER` / `DB_PASSWORD`, `RABBITMQ_USER` / `RABBITMQ_PASSWORD` | sem padrão (vêm do `.env`) | Banco e RabbitMQ; ver "Credenciais" no README da raiz |
 
-Nos testes não há Keycloak: `support/IdentidadeEmMemoria` substitui a Admin API e o token vem pronto. `@ComGrupo("RECEPCIONISTA")` (classe ou método) e `.with(Acessos.grupo("dr", "MEDICO"))` (por requisição) montam um token com as roles reais do grupo, lidas do `realm-clinical.json`. `"SERVICO"` simula a service account do ms-agendamento. A sincronização com o Keycloak está em `AuthApiIntegrationTest`, o RBAC em `RbacApiTest` e as chamadas HTTP à Admin API em `KeycloakProvedorIdentidadeTest`.
+Na maioria dos testes não há Keycloak: `support/IdentidadeEmMemoria` substitui a Admin API e o token vem pronto. `@ComGrupo("RECEPCIONISTA")` (classe ou método) e `.with(Acessos.grupo("dr", "MEDICO"))` (por requisição) montam um token com as roles reais do grupo, lidas do `realm-clinical.json`. `"SERVICO"` simula a service account do ms-agendamento. A sincronização com o Keycloak está em `AuthApiIntegrationTest`, o RBAC em `RbacApiTest` e as chamadas HTTP à Admin API em `KeycloakProvedorIdentidadeTest`.
+
+O `KeycloakRealIntegrationTest` usa um **Keycloak de verdade** (Testcontainers, mesma imagem do docker-compose e o `realm-clinical.json`): login real, roles do grupo no token, criação/inativação/remoção pela Admin API, compensação quando o banco desfaz a transação, client credentials do ms-agendamento e o Keycloak travado (container pausado) respondendo 503 dentro do `read-timeout`, sem gravar nada. Precisa do Docker rodando (sem ele, a classe é pulada) e leva cerca de 1 minuto, quase todo na subida do Keycloak.
 
 ## Entidades do diagrama de classes
 
