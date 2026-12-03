@@ -1,82 +1,83 @@
 openapi: 3.0.3
 info:
   title: Clinical - ms-agendamento
-  version: 1.0.0
+  version: 1.2.0
   description: |
-    Contrato da API do **ms-agendamento** (consultas).
+    Contrato da API do **ms-agendamento** (agenda dos médicos e agendamentos).
 
-    Este arquivo é a fonte de verdade: a implementação deve respeitá-lo.
+    Este arquivo é a fonte de verdade: a implementação deve respeitá-lo. Se algum módulo
+    precisar de algo que não está aqui, avise o grupo do agendamento.
 
-    **Comunicação entre módulos:** ao agendar, este serviço consulta o **ms-administrativo**
-    (`GET /medicos/{id}` e `GET /pacientes/{id}`) para validar médico e paciente.
-    Se o ms-administrativo estiver fora do ar, a resposta é `503`.
+    **Como funciona**
+    - Um *agendamento* tem 1 ou mais *itens*. Cada item é um procedimento, com médico, início e fim.
+    - O horário de cada item precisa estar no futuro, começar e terminar no mesmo dia, caber em um horário de
+      atendimento do médico (cadastrado no ms-administrativo), não cair em um bloqueio da agenda e não colidir
+      com outro item não cancelado do mesmo médico.
+    - Se um item der erro, nenhum item do pedido é salvo.
+    - Não existe exclusão de agendamento: o caminho é cancelar (o histórico fica guardado).
 
-    Acesso direto: `http://localhost:8082` — via gateway: `http://localhost:8080/agendamento`.
+    **Ids de outros módulos:** `pacienteId`, `medicoId`, `convenioId`, `procedimentoId`, `insumoId` e `salaId`
+    pertencem ao ms-administrativo. Este serviço guarda só os números e confere cada cadastro lá antes de
+    salvar (com token do Keycloak, client `ms-agendamento`): cadastro inexistente ou inativo, procedimento de
+    especialidade que o médico não atende ou convênio não vigente dão `422`; ms-administrativo ou Keycloak fora
+    do ar dão `503`. Os horários de atendimento dos médicos também vêm de lá (`GET /disponibilidades/agenda`).
+    O `atendenteId` não é conferido. Veja a conexão em `GET /api/integracoes/teste`.
+
+    **Quem consome este serviço:** atendimento, financeiro e estoque podem buscar os dados de um item
+    em `GET /api/agendamentos/itens/{itemId}` (paciente, convênio, médico, procedimento, sala, horário e preço).
+
+    **Datas e horas:** sem fuso horário, no formato ISO (`2030-05-10T14:30:00` e `09:00:00`), sempre no
+    horário da clínica (America/Sao_Paulo).
+
+    **Saúde do serviço:** `GET /actuator/health` responde `{"status":"UP"}` quando a API e o banco estão no ar.
+
+    Acesso direto: `http://localhost:8082`.
 servers:
   - url: http://localhost:8082
-    description: Direto no microserviço
-  - url: http://localhost:8080/agendamento
-    description: Via API Gateway
+    description: Direto no microsserviço
 tags:
-  - name: Consultas
+  - name: Agendas
+    description: Agenda de cada médico (liga/desliga, bloqueios e horários livres). Os horários de atendimento são do ms-administrativo
+  - name: Agendamentos
+    description: Agendamentos, itens, status e histórico
+  - name: Integrações
+    description: Conexão com o Keycloak e o ms-administrativo
 
 paths:
-  /consultas:
+  /api/agendas:
     get:
-      tags: [Consultas]
-      summary: Lista consultas (paginado, com filtros opcionais)
-      operationId: listarConsultas
-      parameters:
-        - name: medicoId
-          in: query
-          schema:
-            type: integer
-            format: int64
-        - name: pacienteId
-          in: query
-          schema:
-            type: integer
-            format: int64
-        - name: status
-          in: query
-          schema:
-            $ref: '#/components/schemas/StatusConsulta'
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Size'
-        - $ref: '#/components/parameters/Sort'
+      tags: [Agendas]
+      summary: Lista as agendas dos médicos
+      operationId: listarAgendas
       responses:
         '200':
-          description: Página de consultas
+          description: Lista de agendas (pode ser vazia)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsultaPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgendaMedicoResponse'
     post:
-      tags: [Consultas]
-      summary: Agenda uma consulta
+      tags: [Agendas]
+      summary: Cria a agenda de um médico
       description: |
-        Valida no ms-administrativo que médico e paciente existem.
-        Status inicial: `AGENDADO`.
-      operationId: agendarConsulta
+        Cada médico só pode ter uma agenda. Se `ativo` não for informado, a agenda nasce ativa.
+        O médico precisa existir e estar ativo no ms-administrativo (`422`).
+      operationId: criarAgenda
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ConsultaRequest'
+              $ref: '#/components/schemas/AgendaMedicoRequest'
       responses:
         '201':
-          description: Consulta agendada. Header `Location` aponta para o recurso.
-          headers:
-            Location:
-              schema:
-                type: string
+          description: Agenda criada
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsultaResponse'
+                $ref: '#/components/schemas/AgendaMedicoResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
@@ -85,42 +86,137 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /consultas/{id}:
+
+  /api/agendas/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
     get:
-      tags: [Consultas]
-      summary: Busca consulta por id
-      operationId: buscarConsulta
+      tags: [Agendas]
+      summary: Busca uma agenda pelo id
+      operationId: buscarAgenda
       responses:
         '200':
-          description: Consulta encontrada
+          description: Agenda encontrada
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsultaResponse'
+                $ref: '#/components/schemas/AgendaMedicoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
-    put:
-      tags: [Consultas]
-      summary: Remarca/atualiza uma consulta
+
+  /api/agendas/medico/{medicoId}:
+    parameters:
+      - $ref: '#/components/parameters/MedicoId'
+    get:
+      tags: [Agendas]
+      summary: Busca a agenda de um médico
+      operationId: buscarAgendaPorMedico
+      responses:
+        '200':
+          description: Agenda encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendaMedicoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/agendas/medico/{medicoId}/horarios-livres:
+    parameters:
+      - $ref: '#/components/parameters/MedicoId'
+    get:
+      tags: [Agendas]
+      summary: Horários livres de um médico em um dia
       description: |
-        Só é permitido para consultas `AGENDADO` ou `REMARCADO`.
-        Se a data mudar o status passa a `REMARCADO`.
-      operationId: remarcarConsulta
+        Divide cada horário de atendimento do médico no dia (vindo do ms-administrativo,
+        `GET /disponibilidades/agenda`) em horários do tamanho de `duracao` e tira os que já passaram, os que
+        caem em um bloqueio e os que batem com um atendimento não cancelado. Cada horário traz a `salaId`.
+        Qualquer horário da lista pode ser usado em `POST /api/agendamentos`.
+        Agenda inativa devolve `agendaAtiva: false` e a lista vazia.
+      operationId: horariosLivres
+      parameters:
+        - name: data
+          in: query
+          required: true
+          description: Dia consultado (AAAA-MM-DD)
+          schema:
+            type: string
+            format: date
+            example: '2030-05-13'
+        - name: duracao
+          in: query
+          required: false
+          description: Duração de cada horário, em minutos (5 a 480)
+          schema:
+            type: integer
+            default: 30
+            minimum: 5
+            maximum: 480
+      responses:
+        '200':
+          description: Horários livres (pode ser vazia)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HorariosLivresResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/agendas/{id}/ativo:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Agendas]
+      summary: Ativa ou desativa a agenda
+      description: Com a agenda inativa não é possível criar nem reagendar atendimentos desse médico.
+      operationId: alterarAgendaAtiva
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ConsultaUpdateRequest'
+              $ref: '#/components/schemas/AgendaMedicoStatusRequest'
       responses:
         '200':
-          description: Atualizada
+          description: Agenda atualizada
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsultaResponse'
+                $ref: '#/components/schemas/AgendaMedicoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/agendas/{id}/bloqueios:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Agendas]
+      summary: Bloqueia um período da agenda (férias, congresso...)
+      description: Só é possível bloquear um período se não houver atendimento ativo nele (409).
+      operationId: adicionarBloqueio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BloqueioAgendaRequest'
+      responses:
+        '201':
+          description: Bloqueio criado. Devolve a agenda inteira.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendaMedicoResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '404':
@@ -129,44 +225,322 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-  /consultas/{id}/cancelar:
+
+  /api/agendas/{id}/bloqueios/{bloqueioId}:
     parameters:
       - $ref: '#/components/parameters/Id'
-    patch:
-      tags: [Consultas]
-      summary: Cancela uma consulta
-      description: Só é permitido para consultas `AGENDADO` ou `REMARCADO`.
-      operationId: cancelarConsulta
+      - name: bloqueioId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    delete:
+      tags: [Agendas]
+      summary: Remove um bloqueio
+      operationId: removerBloqueio
+      responses:
+        '204':
+          description: Removido
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/agendamentos:
+    get:
+      tags: [Agendamentos]
+      summary: Lista agendamentos (filtros opcionais)
+      description: Do mais recente para o mais antigo. Sem filtros, devolve todos.
+      operationId: listarAgendamentos
+      parameters:
+        - name: pacienteId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: medicoId
+          in: query
+          description: Agendamentos que têm pelo menos um item desse médico
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/StatusAgendamento'
       responses:
         '200':
-          description: Cancelada
+          description: Lista de agendamentos (pode ser vazia)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsultaResponse'
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [Agendamentos]
+      summary: Cria um agendamento com 1 ou mais itens
+      description: |
+        Status inicial: `AGENDADO`. O preço de cada item é opcional (`composicaoPreco`).
+        É tudo ou nada: se um item violar alguma regra, nada é salvo.
+
+        - `409`: o horário de algum item já está ocupado por outro atendimento do médico.
+        - `422`: regra de horário violada (no passado, fora do horário de atendimento do médico, dentro de um
+          bloqueio, agenda inativa, médico sem agenda, itens do próprio pedido se chocando...) ou cadastro com
+          problema no ms-administrativo: paciente, médico, procedimento ou insumo inexistente/inativo, procedimento
+          de especialidade que o médico não atende, convênio não vigente para o paciente no dia ou carteirinha
+          diferente da cadastrada.
+        - `503`: ms-administrativo ou Keycloak fora do ar (ou token recusado).
+
+        Sem `numeroCarteirinha`, é usada a carteirinha cadastrada no ms-administrativo. Cada item volta com a
+        `salaId` do horário de atendimento em que foi encaixado.
+      operationId: criarAgendamento
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgendamentoRequest'
+      responses:
+        '201':
+          description: Agendamento criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/agendamentos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Agendamentos]
+      summary: Busca um agendamento pelo id
+      operationId: buscarAgendamento
+      responses:
+        '200':
+          description: Agendamento encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Agendamentos]
+      summary: Altera convênio, carteirinha e observações
+      description: |
+        Não altera horário nem status. Não é permitido em agendamento `CANCELADO`, `REALIZADO` ou `FALTOU` (422).
+        Ao mudar o convênio ou a carteirinha, o paciente precisa ter o convênio vigente no ms-administrativo nos dias
+        dos itens ativos (422). Sem `numeroCarteirinha`, usa a cadastrada lá; com um número diferente, 422.
+        ms-administrativo fora do ar: 503.
+      operationId: atualizarAgendamento
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgendamentoAtualizacaoRequest'
+      responses:
+        '200':
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-  /consultas/{id}/realizar:
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/agendamentos/{id}/historico:
     parameters:
       - $ref: '#/components/parameters/Id'
-    patch:
-      tags: [Consultas]
-      summary: Marca a consulta como realizada
-      description: Só é permitido para consultas `AGENDADO` ou `REMARCADO`.
-      operationId: realizarConsulta
+    get:
+      tags: [Agendamentos]
+      summary: Histórico de mudanças do agendamento
+      description: Toda mudança de status, cancelamento de item e reagendamento gera um registro.
+      operationId: historicoAgendamento
       responses:
         '200':
-          description: Realizada
+          description: Registros do histórico
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsultaResponse'
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoricoAgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/agendamentos/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Agendamentos]
+      summary: Muda o status do agendamento
+      description: |
+        Transições permitidas: `AGENDADO` → `CONFIRMADO` ou `CANCELADO`;
+        `CONFIRMADO` → `REALIZADO`, `FALTOU` ou `CANCELADO`.
+        `CANCELADO`, `REALIZADO` e `FALTOU` são finais. Cancelar exige `motivo`.
+        A mudança vale também para os itens que ainda estão ativos. Transição inválida devolve 422.
+      operationId: alterarStatusAgendamento
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MudancaStatusRequest'
+      responses:
+        '200':
+          description: Status alterado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/agendamentos/{id}/itens/{itemId}/cancelamento:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/ItemId'
+    patch:
+      tags: [Agendamentos]
+      summary: Cancela um item do agendamento
+      description: |
+        O horário do item fica livre. Se todos os itens ficarem cancelados, o agendamento também é cancelado.
+        O `motivo` é obrigatório.
+      operationId: cancelarItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelamentoItemRequest'
+      responses:
+        '200':
+          description: Item cancelado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/agendamentos/{id}/itens/{itemId}/horario:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/ItemId'
+    patch:
+      tags: [Agendamentos]
+      summary: Reagenda um item
+      description: |
+        O novo horário passa pelas mesmas regras da criação. Horário ocupado devolve 409;
+        fora do horário de atendimento do médico, no passado ou dentro de bloqueio devolve 422.
+        Se mudar de dia, o convênio do paciente precisa estar vigente no dia novo (422). A `salaId` do item é atualizada.
+      operationId: reagendarItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReagendamentoItemRequest'
+      responses:
+        '200':
+          description: Item reagendado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendamentoResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/agendamentos/itens/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags: [Agendamentos]
+      summary: Busca um item com os dados do agendamento
+      description: |
+        Feito para os outros módulos (atendimento, financeiro, estoque): devolve paciente, convênio,
+        médico, procedimento, horário, status e a composição do preço do item, tudo numa chamada só.
+      operationId: buscarItem
+      responses:
+        '200':
+          description: Item encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemAgendamentoDetalheResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/integracoes:
+    get:
+      tags: [Integrações]
+      summary: Mostra para onde a integração com o ms-administrativo aponta
+      description: Endereços, client do Keycloak e se o segredo foi configurado (o segredo nunca aparece).
+      operationId: configuracaoIntegracao
+      responses:
+        '200':
+          description: Configuração atual
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfiguracaoIntegracao'
+
+  /api/integracoes/teste:
+    get:
+      tags: [Integrações]
+      summary: Testa a conexão com o Keycloak e o ms-administrativo
+      description: |
+        Pede um token novo ao Keycloak e faz `GET /integracao/especialidades` no ms-administrativo.
+        Sempre responde 200; o resultado de cada passo vem no corpo.
+      operationId: testarIntegracao
+      responses:
+        '200':
+          description: Resultado do teste
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TesteConexao'
 
 components:
   parameters:
@@ -177,65 +551,58 @@ components:
       schema:
         type: integer
         format: int64
-    Page:
-      name: page
-      in: query
-      description: Número da página (começa em 0)
+    ItemId:
+      name: itemId
+      in: path
+      required: true
       schema:
         type: integer
-        minimum: 0
-        default: 0
-    Size:
-      name: size
-      in: query
-      description: Itens por página
+        format: int64
+    MedicoId:
+      name: medicoId
+      in: path
+      required: true
+      description: Id do médico no ms-administrativo
       schema:
         type: integer
-        minimum: 1
-        default: 20
-    Sort:
-      name: sort
-      in: query
-      description: 'Ordenação, ex.: `dataAgendamento,desc`'
-      schema:
-        type: string
+        format: int64
 
   responses:
     BadRequest:
-      description: Requisição inválida (validação de campos, JSON malformado, parâmetro inválido)
+      description: Requisição inválida (campo obrigatório faltando, JSON malformado, data ou id com formato errado, valor de status que não existe)
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: '#/components/schemas/ErroResponse'
     NotFound:
       description: Recurso não encontrado
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: '#/components/schemas/ErroResponse'
     Conflict:
-      description: Médico já possui consulta ativa nesse horário
+      description: Conflito (horário já ocupado, agenda já existe para o médico, horário de atendimento sobreposto, período com atendimentos)
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: '#/components/schemas/ErroResponse'
     UnprocessableEntity:
-      description: Regra de negócio violada (médico/paciente inexistente, transição de status inválida)
+      description: Regra de negócio violada (horário inválido, transição de status inválida, motivo faltando, cadastro inexistente ou inativo no ms-administrativo, convênio não vigente...)
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: '#/components/schemas/ErroResponse'
     ServiceUnavailable:
-      description: ms-administrativo indisponível
+      description: Keycloak ou ms-administrativo fora do ar, demorando demais, token recusado ou sem permissão
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: '#/components/schemas/ErroResponse'
 
   schemas:
-    ErrorResponse:
+    ErroResponse:
       type: object
-      description: Formato padrão de erro (produzido pelo @RestControllerAdvice)
+      description: Formato padrão de erro (produzido pelo GlobalExceptionHandler)
       properties:
         timestamp:
           type: string
@@ -243,90 +610,46 @@ components:
         status:
           type: integer
           example: 422
-        error:
+        erro:
           type: string
           example: Unprocessable Entity
-        message:
+        mensagem:
           type: string
-          example: "Médico não encontrado: 10"
-        path:
-          type: string
-          example: /consultas
-        details:
+          example: O fim do atendimento deve ser depois do início.
+        detalhes:
           type: array
+          description: Preenchido nos erros de validação (400), um texto por campo
           items:
-            $ref: '#/components/schemas/FieldDetail'
-    FieldDetail:
-      type: object
-      properties:
-        field:
-          type: string
-          example: dataAgendamento
-        message:
-          type: string
-          example: deve ser uma data futura
+            type: string
+            example: "pacienteId: pacienteId é obrigatório"
 
-    PageMetadata:
-      type: object
-      properties:
-        size:
-          type: integer
-        number:
-          type: integer
-        totalElements:
-          type: integer
-          format: int64
-        totalPages:
-          type: integer
-
-    StatusConsulta:
+    StatusAgendamento:
       type: string
-      enum: [AGENDADO, CANCELADO, REALIZADO, REMARCADO]
+      description: Valores provisórios, falta o grupo do atendimento e o professor confirmarem
+      enum: [AGENDADO, CONFIRMADO, CANCELADO, REALIZADO, FALTOU]
+    StatusItemAgendamento:
+      type: string
+      description: Valores provisórios, falta o grupo do atendimento e o professor confirmarem
+      enum: [AGENDADO, CONFIRMADO, CANCELADO, REALIZADO, FALTOU]
 
-    ConsultaRequest:
+    AgendaMedicoRequest:
       type: object
-      required: [medicoId, pacienteId, dataAgendamento]
+      required: [medicoId]
       properties:
         medicoId:
           type: integer
           format: int64
           description: Id do médico no ms-administrativo
-        pacienteId:
-          type: integer
-          format: int64
-          description: Id do paciente no ms-administrativo
-        dataAgendamento:
-          type: string
-          format: date-time
-          description: Deve estar no futuro (sem fuso, ex. `2030-05-10T14:30:00`)
-          example: '2030-05-10T14:30:00'
-        sintomas:
-          type: string
-          maxLength: 500
-        observacoes:
-          type: string
-          maxLength: 500
-        numeroCarteiraPlanoSaude:
-          type: string
-          maxLength: 50
-    ConsultaUpdateRequest:
+        ativo:
+          type: boolean
+          description: Se não informado, a agenda nasce ativa
+    AgendaMedicoStatusRequest:
       type: object
-      required: [dataAgendamento]
+      required: [ativo]
       properties:
-        dataAgendamento:
-          type: string
-          format: date-time
-          description: Deve estar no futuro
-        sintomas:
-          type: string
-          maxLength: 500
-        observacoes:
-          type: string
-          maxLength: 500
-        numeroCarteiraPlanoSaude:
-          type: string
-          maxLength: 50
-    ConsultaResponse:
+        ativo:
+          type: boolean
+    AgendaMedicoResponse:
       type: object
       properties:
         id:
@@ -335,32 +658,477 @@ components:
         medicoId:
           type: integer
           format: int64
+        ativo:
+          type: boolean
+        bloqueios:
+          type: array
+          items:
+            $ref: '#/components/schemas/BloqueioAgendaResponse'
+
+    BloqueioAgendaRequest:
+      type: object
+      required: [inicio, fim]
+      properties:
+        inicio:
+          type: string
+          format: date-time
+          example: '2030-05-10T08:00:00'
+        fim:
+          type: string
+          format: date-time
+          description: Precisa ser depois do início
+          example: '2030-05-10T12:00:00'
+        motivo:
+          type: string
+          maxLength: 500
+    BloqueioAgendaResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        inicio:
+          type: string
+          format: date-time
+        fim:
+          type: string
+          format: date-time
+        motivo:
+          type: string
+          nullable: true
+
+    InsumoPrevistoRequest:
+      type: object
+      required: [insumoId, quantidade, custoUnitario]
+      properties:
+        insumoId:
+          type: integer
+          format: int64
+          description: Id do insumo no ms-estoque
+        unidadeMedida:
+          type: string
+          maxLength: 30
+          example: un
+        quantidade:
+          type: number
+          minimum: 0.001
+          example: 2
+        custoUnitario:
+          type: number
+          minimum: 0
+          example: 15.5
+    InsumoPrevistoResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        insumoId:
+          type: integer
+          format: int64
+        unidadeMedida:
+          type: string
+          nullable: true
+        quantidade:
+          type: number
+        custoUnitario:
+          type: number
+
+    ComposicaoPrecoRequest:
+      type: object
+      description: |
+        Dados para calcular o preço do item. O cálculo é feito aqui no agendamento:
+        custo do médico + acréscimo, insumos + acréscimo; o convênio paga o percentual de cobertura
+        e o paciente paga o resto. (Fórmula ainda a confirmar com o professor e os outros grupos.)
+      required: [custoMedico]
+      properties:
+        custoMedicoVigenteId:
+          type: integer
+          format: int64
+          description: Id do custo do médico no ms-administrativo, só para registro
+        politicaPrecoId:
+          type: integer
+          format: int64
+        coberturaProcedimentoId:
+          type: integer
+          format: int64
+        custoMedico:
+          type: number
+          minimum: 0
+          example: 200
+        percentualAcrescimoMedico:
+          type: number
+          minimum: 0
+          example: 10
+        percentualAcrescimoInsumos:
+          type: number
+          minimum: 0
+          example: 20
+        percentualCobertura:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentual do total que o convênio paga
+          example: 80
+        insumos:
+          type: array
+          items:
+            $ref: '#/components/schemas/InsumoPrevistoRequest'
+    ComposicaoPrecoResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        calculadoEm:
+          type: string
+          format: date-time
+        custoMedicoVigenteId:
+          type: integer
+          format: int64
+          nullable: true
+        politicaPrecoId:
+          type: integer
+          format: int64
+          nullable: true
+        coberturaProcedimentoId:
+          type: integer
+          format: int64
+          nullable: true
+        custoMedico:
+          type: number
+        percentualAcrescimoMedico:
+          type: number
+        percentualAcrescimoInsumos:
+          type: number
+        percentualCobertura:
+          type: number
+        valorTotal:
+          type: number
+        valorPaciente:
+          type: number
+        valorConvenio:
+          type: number
+        insumosPrevistos:
+          type: array
+          items:
+            $ref: '#/components/schemas/InsumoPrevistoResponse'
+
+    ItemAgendamentoRequest:
+      type: object
+      required: [medicoId, procedimentoId, inicio, fim]
+      properties:
+        medicoId:
+          type: integer
+          format: int64
+          description: Id do médico no ms-administrativo
+        procedimentoId:
+          type: integer
+          format: int64
+          description: Id do procedimento no ms-administrativo
+        inicio:
+          type: string
+          format: date-time
+          description: Precisa estar no futuro
+          example: '2030-05-10T09:00:00'
+        fim:
+          type: string
+          format: date-time
+          description: Precisa ser depois do início e no mesmo dia
+          example: '2030-05-10T09:30:00'
+        composicaoPreco:
+          $ref: '#/components/schemas/ComposicaoPrecoRequest'
+    ItemAgendamentoResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        medicoId:
+          type: integer
+          format: int64
+        procedimentoId:
+          type: integer
+          format: int64
+        inicio:
+          type: string
+          format: date-time
+        fim:
+          type: string
+          format: date-time
+        salaId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Sala do horário de atendimento do médico (ms-administrativo) em que o item foi encaixado
+        status:
+          $ref: '#/components/schemas/StatusItemAgendamento'
+        composicaoPreco:
+          allOf:
+            - $ref: '#/components/schemas/ComposicaoPrecoResponse'
+          nullable: true
+    ItemAgendamentoDetalheResponse:
+      type: object
+      description: Item com os dados do agendamento que os outros módulos costumam precisar
+      properties:
+        id:
+          type: integer
+          format: int64
+        agendamentoId:
+          type: integer
+          format: int64
+        statusAgendamento:
+          $ref: '#/components/schemas/StatusAgendamento'
         pacienteId:
           type: integer
           format: int64
-        dataAgendamento:
+        atendenteId:
+          type: integer
+          format: int64
+        convenioId:
+          type: integer
+          format: int64
+          nullable: true
+        numeroCarteirinha:
+          type: string
+          nullable: true
+        medicoId:
+          type: integer
+          format: int64
+        procedimentoId:
+          type: integer
+          format: int64
+        inicio:
+          type: string
+          format: date-time
+        fim:
+          type: string
+          format: date-time
+        salaId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Sala do horário de atendimento do médico (ms-administrativo) em que o item foi encaixado
+        status:
+          $ref: '#/components/schemas/StatusItemAgendamento'
+        composicaoPreco:
+          allOf:
+            - $ref: '#/components/schemas/ComposicaoPrecoResponse'
+          nullable: true
+
+    AgendamentoRequest:
+      type: object
+      required: [pacienteId, atendenteId, itens]
+      properties:
+        pacienteId:
+          type: integer
+          format: int64
+          description: Id do paciente no ms-administrativo
+        atendenteId:
+          type: integer
+          format: int64
+          description: Id do funcionário que está agendando, no ms-administrativo
+        convenioId:
+          type: integer
+          format: int64
+          description: Opcional. O paciente precisa ter esse convênio vigente no ms-administrativo no dia de cada item
+        numeroCarteirinha:
+          type: string
+          maxLength: 100
+        observacoes:
+          type: string
+          maxLength: 1000
+        itens:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ItemAgendamentoRequest'
+    AgendamentoAtualizacaoRequest:
+      type: object
+      properties:
+        convenioId:
+          type: integer
+          format: int64
+        numeroCarteirinha:
+          type: string
+          maxLength: 100
+        observacoes:
+          type: string
+          maxLength: 1000
+    AgendamentoResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        pacienteId:
+          type: integer
+          format: int64
+        atendenteId:
+          type: integer
+          format: int64
+        convenioId:
+          type: integer
+          format: int64
+          nullable: true
+        numeroCarteirinha:
+          type: string
+          nullable: true
+        criadoEm:
           type: string
           format: date-time
         status:
-          $ref: '#/components/schemas/StatusConsulta'
-        sintomas:
-          type: string
+          $ref: '#/components/schemas/StatusAgendamento'
         observacoes:
           type: string
-        numeroCarteiraPlanoSaude:
-          type: string
-        dataCriacao:
-          type: string
-          format: date-time
-        dataModificacao:
-          type: string
-          format: date-time
-    ConsultaPage:
-      type: object
-      properties:
-        content:
+          nullable: true
+        valorTotal:
+          type: number
+          description: Soma dos itens não cancelados que têm preço calculado
+        valorPaciente:
+          type: number
+        valorConvenio:
+          type: number
+        itens:
           type: array
           items:
-            $ref: '#/components/schemas/ConsultaResponse'
-        page:
-          $ref: '#/components/schemas/PageMetadata'
+            $ref: '#/components/schemas/ItemAgendamentoResponse'
+        historico:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoricoAgendamentoResponse'
+
+    MudancaStatusRequest:
+      type: object
+      required: [novoStatus, responsavelId]
+      properties:
+        novoStatus:
+          $ref: '#/components/schemas/StatusAgendamento'
+        responsavelId:
+          type: integer
+          format: int64
+          description: Id de quem está fazendo a mudança, no ms-administrativo
+        motivo:
+          type: string
+          maxLength: 400
+          description: Obrigatório para cancelar
+    CancelamentoItemRequest:
+      type: object
+      required: [responsavelId, motivo]
+      properties:
+        responsavelId:
+          type: integer
+          format: int64
+        motivo:
+          type: string
+          maxLength: 400
+    ReagendamentoItemRequest:
+      type: object
+      required: [responsavelId, inicio, fim]
+      properties:
+        responsavelId:
+          type: integer
+          format: int64
+        inicio:
+          type: string
+          format: date-time
+          example: '2030-05-10T10:00:00'
+        fim:
+          type: string
+          format: date-time
+          example: '2030-05-10T10:30:00'
+        motivo:
+          type: string
+          maxLength: 200
+    HistoricoAgendamentoResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        responsavelId:
+          type: integer
+          format: int64
+        dataHora:
+          type: string
+          format: date-time
+        statusAnterior:
+          allOf:
+            - $ref: '#/components/schemas/StatusAgendamento'
+          nullable: true
+        statusNovo:
+          $ref: '#/components/schemas/StatusAgendamento'
+        motivo:
+          type: string
+          nullable: true
+
+    HorariosLivresResponse:
+      type: object
+      properties:
+        medicoId:
+          type: integer
+          format: int64
+        data:
+          type: string
+          format: date
+          example: '2030-05-13'
+        duracaoMinutos:
+          type: integer
+          example: 30
+        agendaAtiva:
+          type: boolean
+        horarios:
+          type: array
+          items:
+            type: object
+            properties:
+              inicio:
+                type: string
+                format: date-time
+                example: '2030-05-13T08:00:00'
+              fim:
+                type: string
+                format: date-time
+                example: '2030-05-13T08:30:00'
+              salaId:
+                type: integer
+                format: int64
+                nullable: true
+                example: 20
+
+    ConfiguracaoIntegracao:
+      type: object
+      properties:
+        administrativoUrl:
+          type: string
+          example: http://localhost:8081
+        keycloakTokenUrl:
+          type: string
+          example: http://localhost:8180/realms/clinical/protocol/openid-connect/token
+        clientId:
+          type: string
+          example: ms-agendamento
+        segredoConfigurado:
+          type: boolean
+        eventosHabilitados:
+          type: boolean
+          description: Consumidor dos eventos medico.* do RabbitMQ ligado
+        exchange:
+          type: string
+          example: adm.events
+        fila:
+          type: string
+          example: ms-agendamento
+    TesteConexao:
+      type: object
+      properties:
+        tokenOk:
+          type: boolean
+        keycloak:
+          type: string
+          example: OK
+        administrativoOk:
+          type: boolean
+        administrativo:
+          type: string
+          example: 'OK: GET /integracao/especialidades trouxe 5 especialidade(s).'

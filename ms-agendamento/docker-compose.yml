@@ -1,0 +1,61 @@
+# ALTERNATIVA para rodar o ms-agendamento SOZINHO (com o administrativo falso de docs/administrativo-falso.py).
+# Com a turma toda, use o docker-compose.yml da RAIZ do repositório, que já tem o PostgreSQL do agendamento.
+# Não suba os dois ao mesmo tempo: os containers têm o mesmo nome e a mesma porta (5434).
+#
+# banco do ms-agendamento (cada microsserviço tem o seu, como o professor pediu)
+#
+# só o banco (pra rodar a aplicação pelo IntelliJ):
+#   subir:   docker compose up -d
+#   parar:   docker compose down        (os dados ficam guardados no volume)
+#   zerar:   docker compose down -v     (apaga os dados)
+#
+# banco + aplicação, tudo no Docker (não precisa de Java nem Maven instalados):
+#   docker compose --profile app up -d --build
+#   a API fica em http://localhost:8082 (pare a aplicação do IntelliJ antes, pra não brigar pela porta)
+services:
+  postgres-agendamento:
+    image: postgres:16
+    container_name: postgres-agendamento
+    environment:
+      POSTGRES_DB: clinical_agendamento
+      POSTGRES_USER: clinical
+      POSTGRES_PASSWORD: clinical
+    ports:
+      - "5434:5432"   # porta do computador : porta do container. 5434 pra não bater com outro Postgres
+    volumes:
+      - postgres-agendamento-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinical -d clinical_agendamento"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ms-agendamento:
+    profiles: ["app"]   # só sobe com --profile app
+    build:
+      context: ..       # pasta raiz do projeto (precisa do pom.xml principal)
+      dockerfile: ms-agendamento/Dockerfile
+    container_name: ms-agendamento
+    depends_on:
+      postgres-agendamento:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres-agendamento:5432/clinical_agendamento
+      DB_USER: clinical
+      DB_PASSWORD: clinical
+      FUSO_HORARIO: America/Sao_Paulo
+      # ms-administrativo e Keycloak. os valores abaixo valem quando este serviço roda na mesma rede do
+      # compose do ms-administrativo; rodando só este arquivo, use host.docker.internal no lugar dos nomes
+      MS_ADMINISTRATIVO_URL: ${MS_ADMINISTRATIVO_URL:-http://ms-administrativo:8081}
+      KEYCLOAK_TOKEN_URL: ${KEYCLOAK_TOKEN_URL:-http://keycloak:8080/realms/clinical/protocol/openid-connect/token}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-ms-agendamento}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}   # vem do .env (veja .env.example)
+      INTEGRACAO_EVENTOS: ${INTEGRACAO_EVENTOS:-false}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    ports:
+      - "8082:8082"
+
+volumes:
+  postgres-agendamento-data:

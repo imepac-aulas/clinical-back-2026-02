@@ -12,7 +12,7 @@ Backend da clínica médica em **microserviços**. Este repositório traz dois s
                        │ms-administ.│◀─│ms-agendament│  agendamento chama o administrativo (REST)
                        │   :8081    │  │    :8082    │  para validar médico e paciente
                        └─────┬──────┘  └──────┬──────┘
-                     PostgreSQL próprio (:5433)  MySQL próprio (:3308)
+                     PostgreSQL próprio (:5433)  PostgreSQL próprio (:5434)
                         clinical_administrativo  clinical_agendamento
 ```
 
@@ -20,7 +20,7 @@ Backend da clínica médica em **microserviços**. Este repositório traz dois s
 |---|---|---|
 | `common` | – | Biblioteca: exceções, `ErrorResponse`, `BaseEntity`, `BaseExceptionHandler` (handlers de erro reaproveitados pelos módulos) |
 | `ms-administrativo` | 8081 | Especialidades, Médicos e Pacientes |
-| `ms-agendamento` | 8082 | Consultas (agendar, remarcar, cancelar, realizar) |
+| `ms-agendamento` | 8082 | Agenda dos médicos, agendamentos com itens (procedimentos), status e preço; valida tudo no ms-administrativo |
 | `api-gateway` | 8080 | Ponto de entrada único; valida o token do Keycloak e roteia por prefixo |
 | `keycloak` | 8180 | Login, grupos e permissões (realm `clinical`, importado de `keycloak/realm-clinical.json`) |
 
@@ -35,7 +35,7 @@ Backend da clínica médica em **microserviços**. Este repositório traz dois s
 | **Spring Boot 3.5** | todos | Sobe a aplicação com configuração automática e servidor web embutido (Tomcat/Netty); empacota tudo num único `.jar` executável. |
 | **Spring Web (MVC)** | serviços | Cria os endpoints REST (`@RestController`, `@GetMapping`...). |
 | **Spring Data JPA + Hibernate** | serviços | Mapeia classes Java (entidades) para tabelas e gera o SQL; os repositories são só interfaces. |
-| **PostgreSQL 17** / **MySQL 8** | docker-compose | Banco relacional. **Um banco por microserviço**: cada serviço é dono dos seus dados e ninguém acessa o banco do outro (só pela API). O `ms-administrativo` usa PostgreSQL; o `ms-agendamento`, MySQL. |
+| **PostgreSQL 17** | docker-compose | Banco relacional. **Um banco por microserviço**: cada serviço é dono dos seus dados e ninguém acessa o banco do outro (só pela API). A turma combinou PostgreSQL em todos os serviços. |
 | **Flyway** | serviços | Versiona o schema do banco com scripts SQL (`db/migration/V1__...sql`) executados automaticamente na subida. O Hibernate só *valida* (`ddl-auto: validate`), nunca altera tabelas. |
 | **Bean Validation (Jakarta)** | serviços | Valida os DTOs com anotações (`@NotBlank`, `@Past`, `@Future`...) quando o controller usa `@Valid`. |
 | **ModelMapper** | serviços | Converte DTO <-> entidade automaticamente, evitando código repetitivo de getters/setters. |
@@ -51,7 +51,7 @@ Backend da clínica médica em **microserviços**. Este repositório traz dois s
 | **JUnit 5** | testes | Framework de testes (`@Test`, asserções). |
 | **Mockito** | testes | Cria dublês (mocks) de repositories/clients para testar os services isoladamente (testes unitários). |
 | **Spring Boot Test + MockMvc** | testes | Testes de integração: sobem o contexto Spring completo e chamam a API via HTTP simulado. |
-| **H2** | testes | Banco em memória usado só nos testes, para rodarem sem Docker (modo PostgreSQL no administrativo, modo MySQL no agendamento). |
+| **H2** | testes | Banco em memória usado só nos testes, para rodarem sem Docker (modo PostgreSQL no administrativo; o agendamento testa com repositórios em memória). |
 | **Docker (multi-stage)** | todos | Empacota cada microserviço numa imagem: o 1º estágio compila com Maven, o 2º só leva o JRE e o `.jar` (imagem menor). |
 | **Docker Compose** | raiz | Sobe todo o ambiente (bancos, RabbitMQ, Keycloak + 3 serviços) com um comando, na ordem certa (healthchecks + `depends_on`). |
 
@@ -109,8 +109,7 @@ cp .env.example .env     # depois edite o .env e troque os valores
 | Variável | Para quê |
 |---|---|
 | `ADMINISTRATIVO_DB_USER`, `ADMINISTRATIVO_DB_PASSWORD` | PostgreSQL do ms-administrativo |
-| `AGENDAMENTO_DB_USER`, `AGENDAMENTO_DB_PASSWORD` | MySQL do ms-agendamento |
-| `AGENDAMENTO_DB_ROOT_PASSWORD` | root do MySQL (só o healthcheck do container usa) |
+| `AGENDAMENTO_DB_USER`, `AGENDAMENTO_DB_PASSWORD` | PostgreSQL do ms-agendamento |
 | `KEYCLOAK_DB_USER`, `KEYCLOAK_DB_PASSWORD` | PostgreSQL do Keycloak |
 | `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | RabbitMQ (também usados pelo ms-administrativo) |
 | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | administrador do console do Keycloak (realm master) |
@@ -154,9 +153,9 @@ docker run -d --name postgres-administrativo --network clinical-net -p 5433:5432
   -e POSTGRES_DB=clinical_administrativo \
   -e POSTGRES_USER="$ADMINISTRATIVO_DB_USER" -e POSTGRES_PASSWORD="$ADMINISTRATIVO_DB_PASSWORD" postgres:17
 
-docker run -d --name mysql-agendamento --network clinical-net -p 3308:3306 \
-  -e MYSQL_ROOT_PASSWORD="$AGENDAMENTO_DB_ROOT_PASSWORD" -e MYSQL_DATABASE=clinical_agendamento \
-  -e MYSQL_USER="$AGENDAMENTO_DB_USER" -e MYSQL_PASSWORD="$AGENDAMENTO_DB_PASSWORD" mysql:8.4
+docker run -d --name postgres-agendamento --network clinical-net -p 5434:5432 \
+  -e POSTGRES_DB=clinical_agendamento \
+  -e POSTGRES_USER="$AGENDAMENTO_DB_USER" -e POSTGRES_PASSWORD="$AGENDAMENTO_DB_PASSWORD" postgres:17
 
 # aguarde os bancos ficarem prontos (~20s):  docker logs postgres-administrativo  (procure "ready to accept connections")
 
@@ -166,9 +165,11 @@ docker run -d --name ms-administrativo --network clinical-net -p 8081:8081 \
   clinical/ms-administrativo:latest
 
 docker run -d --name ms-agendamento --network clinical-net -p 8082:8082 \
-  -e DB_URL="jdbc:mysql://mysql-agendamento:3306/clinical_agendamento?serverTimezone=UTC" \
+  -e DB_URL="jdbc:postgresql://postgres-agendamento:5432/clinical_agendamento" \
   -e DB_USER="$AGENDAMENTO_DB_USER" -e DB_PASSWORD="$AGENDAMENTO_DB_PASSWORD" \
   -e ADMINISTRATIVO_URL=http://ms-administrativo:8081 \
+  -e KEYCLOAK_TOKEN_URI=http://keycloak:8080/realms/clinical/protocol/openid-connect/token \
+  -e KEYCLOAK_CLIENT_SECRET="$KEYCLOAK_AGENDAMENTO_SECRET" \
   clinical/ms-agendamento:latest
 
 docker run -d --name api-gateway --network clinical-net -p 8080:8080 \
@@ -177,7 +178,7 @@ docker run -d --name api-gateway --network clinical-net -p 8080:8080 \
   clinical/api-gateway:latest
 ```
 
-Parar e remover: `docker rm -f api-gateway ms-agendamento ms-administrativo mysql-agendamento postgres-administrativo && docker network rm clinical-net`
+Parar e remover: `docker rm -f api-gateway ms-agendamento ms-administrativo postgres-agendamento postgres-administrativo && docker network rm clinical-net`
 
 > Dentro da rede Docker os serviços se falam pelo **nome do container** (`ms-administrativo`, `postgres-administrativo`),
 > nunca por `localhost`. Por isso as URLs são passadas por variável de ambiente.
@@ -186,7 +187,7 @@ Parar e remover: `docker rm -f api-gateway ms-agendamento ms-administrativo mysq
 
 | Variável | Serviço | Padrão (execução local) |
 |---|---|---|
-| `DB_URL` | administrativo, agendamento | administrativo: `localhost:5433/clinical_administrativo` (PostgreSQL); agendamento: `localhost:3308/clinical_agendamento` |
+| `DB_URL` | administrativo, agendamento | administrativo: `localhost:5433/clinical_administrativo` (PostgreSQL); agendamento: `localhost:5434/clinical_agendamento` (PostgreSQL) |
 | `DB_USER`, `DB_PASSWORD` | administrativo, agendamento | sem padrão: no compose vêm do `.env`; fora do Docker, do `.env` (`ADMINISTRATIVO_DB_*` / `AGENDAMENTO_DB_*`) |
 | `ADMINISTRATIVO_URL` | agendamento, gateway | `http://localhost:8081` |
 | `AGENDAMENTO_URL` | gateway | `http://localhost:8082` |
@@ -209,7 +210,7 @@ Suba só o banco e rode os serviços pela IDE ou Maven. Os serviços leem as cre
 
 ```bash
 cp .env.example .env     # só na primeira vez; edite as credenciais
-docker compose up -d postgres-administrativo mysql-agendamento rabbitmq keycloak
+docker compose up -d postgres-administrativo postgres-agendamento rabbitmq keycloak
 mvn -pl ms-administrativo spring-boot:run
 mvn -pl ms-agendamento spring-boot:run     # em outro terminal
 mvn -pl api-gateway spring-boot:run        # em outro terminal
@@ -236,11 +237,9 @@ curl -s -X POST localhost:8080/administrativo/medicos -H "$AUTH" -H 'Content-Typ
 curl -s -X POST localhost:8080/administrativo/pacientes -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"nome":"João Pereira","cpf":"98765432100","dataNascimento":"1990-01-15"}'
 
-# 4. agendar consulta (o ms-agendamento valida médico e paciente no ms-administrativo com o próprio token)
-curl -s -X POST localhost:8080/agendamento/consultas -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"medicoId":1,"pacienteId":1,"dataAgendamento":"2030-05-10T14:30:00","sintomas":"dor de cabeça"}'
-
-curl -s "localhost:8080/agendamento/consultas?status=AGENDADO" -H "$AUTH"
+# 4. agendamento: confere a conexão com o ms-administrativo (pega token no Keycloak e faz uma chamada real)
+curl -s localhost:8080/agendamento/api/integracoes/teste -H "$AUTH"
+# exemplos completos (agenda do médico, agendar, confirmar, preço): ms-agendamento/docs/EXEMPLOS.md
 ```
 
 Sem token, o gateway responde 401. A médica cadastrada já consegue pegar o próprio token (`username` = CPF).

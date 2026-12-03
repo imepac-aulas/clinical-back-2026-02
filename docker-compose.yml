@@ -21,21 +21,21 @@ services:
       timeout: 5s
       retries: 20
 
-  mysql-agendamento:
-    image: mysql:8.4
-    container_name: mysql-agendamento
+  # PostgreSQL do ms-agendamento (a turma combinou PostgreSQL em todos os serviços)
+  # Porta 5434 no host para não conflitar com o do administrativo (5433) nem com um PostgreSQL local (5432)
+  postgres-agendamento:
+    image: postgres:17
+    container_name: postgres-agendamento
     environment:
-      MYSQL_ROOT_PASSWORD: ${AGENDAMENTO_DB_ROOT_PASSWORD:?defina AGENDAMENTO_DB_ROOT_PASSWORD no .env (modelo em .env.example)}
-      MYSQL_DATABASE: clinical_agendamento
-      MYSQL_USER: ${AGENDAMENTO_DB_USER:?defina AGENDAMENTO_DB_USER no .env (modelo em .env.example)}
-      MYSQL_PASSWORD: ${AGENDAMENTO_DB_PASSWORD:?defina AGENDAMENTO_DB_PASSWORD no .env (modelo em .env.example)}
+      POSTGRES_DB: clinical_agendamento
+      POSTGRES_USER: ${AGENDAMENTO_DB_USER:?defina AGENDAMENTO_DB_USER no .env (modelo em .env.example)}
+      POSTGRES_PASSWORD: ${AGENDAMENTO_DB_PASSWORD:?defina AGENDAMENTO_DB_PASSWORD no .env (modelo em .env.example)}
     ports:
-      - "3308:3306"
+      - "5434:5432"
     volumes:
-      - mysql-agendamento-data:/var/lib/mysql
+      - postgres-agendamento-data:/var/lib/postgresql/data
     healthcheck:
-      # MYSQL_PWD (e não -p) para a senha não aparecer na lista de processos
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -uroot"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -149,7 +149,7 @@ services:
     image: clinical/ms-agendamento:latest
     container_name: ms-agendamento
     environment:
-      DB_URL: jdbc:mysql://mysql-agendamento:3306/clinical_agendamento?serverTimezone=UTC
+      DB_URL: jdbc:postgresql://postgres-agendamento:5432/clinical_agendamento
       DB_USER: ${AGENDAMENTO_DB_USER:?defina AGENDAMENTO_DB_USER no .env (modelo em .env.example)}
       DB_PASSWORD: ${AGENDAMENTO_DB_PASSWORD:?defina AGENDAMENTO_DB_PASSWORD no .env (modelo em .env.example)}
       ADMINISTRATIVO_URL: http://ms-administrativo:8081
@@ -159,7 +159,7 @@ services:
     ports:
       - "8082:8082"
     depends_on:
-      mysql-agendamento:
+      postgres-agendamento:
         condition: service_healthy
       ms-administrativo:
         condition: service_healthy
@@ -191,5 +191,5 @@ services:
 
 volumes:
   postgres-administrativo-data:
-  mysql-agendamento-data:
+  postgres-agendamento-data:
   postgres-keycloak-data:

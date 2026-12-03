@@ -1,26 +1,40 @@
 server:
   port: ${SERVER_PORT:8082}
 
-# ${VARIAVEL:padrão} = usa a variável de ambiente se existir (Docker), senão o valor padrão (execução local)
+# ${VARIAVEL:padrão} usa a variável de ambiente se ela existir (Docker), senão o valor padrão (rodando local).
+# os nomes seguem o docker-compose.yml e o .env da RAIZ do repositório (padrão da turma); os padrões batem com
+# o PostgreSQL do agendamento nesse compose (porta 5434)
 spring:
   application:
     name: ms-agendamento
-  # Fora do Docker (IDE, mvn spring-boot:run), lê as credenciais do .env da raiz do repositório
-  # (o diretório de trabalho pode ser o módulo ou a raiz, por isso os dois caminhos)
+  # lê o .env da raiz do repositório (segredos locais) sem precisar configurar variáveis no IntelliJ.
+  # "optional": se não existir, segue. o diretório de trabalho pode ser a raiz ou o módulo, por isso os caminhos.
+  # variáveis de ambiente de verdade têm prioridade sobre o .env
   config:
-    import: "optional:file:.env[.properties],optional:file:../.env[.properties]"
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:file:ms-agendamento/.env[.properties]
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3308/clinical_agendamento?serverTimezone=UTC}
-    # Sem valor padrão: usuário e senha vêm do ambiente (DB_USER/DB_PASSWORD no Docker) ou do .env
-    username: ${DB_USER:${AGENDAMENTO_DB_USER}}
-    password: ${DB_PASSWORD:${AGENDAMENTO_DB_PASSWORD}}
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/clinical_agendamento}
+    # DB_USER/DB_PASSWORD no Docker; fora dele, AGENDAMENTO_DB_USER/AGENDAMENTO_DB_PASSWORD do .env da raiz
+    username: ${DB_USER:${AGENDAMENTO_DB_USER:clinical}}
+    password: ${DB_PASSWORD:${AGENDAMENTO_DB_PASSWORD:clinical}}
   jpa:
-    open-in-view: false  # evita consultas lazy "escondidas" na camada web
+    open-in-view: false   # evita consulta lazy "escondida" na camada web
+    show-sql: false       # trocar por true se quiser ver os SQLs no console
     hibernate:
-      ddl-auto: validate   # o schema é gerenciado pelo Flyway (db/migration)
+      ddl-auto: validate  # quem cria as tabelas é o Flyway (db/migration); o Hibernate só confere
   flyway:
     enabled: true
 
+springdoc:
+  swagger-ui:
+    # o Swagger mostra o contrato escrito à mão (static/contract), que é a fonte de verdade para os outros grupos
+    url: /contract/openapi-agendamento.yaml
+    path: /swagger-ui.html
+
+# /actuator/health responde {"status":"UP"} quando a aplicação e o banco estão no ar
 management:
   endpoints:
     web:
@@ -28,29 +42,58 @@ management:
         include: health,info
   endpoint:
     health:
-      probes:
-        enabled: true
+      show-details: always
 
-springdoc:
-  swagger-ui:
-    # Swagger UI exibe o contrato escrito à mão (fonte de verdade)
-    url: /contract/openapi-agendamento.yaml
-    path: /swagger-ui.html
+agendamento:
+  # "agora" do sistema (horário no passado, criadoEm, histórico) sempre no horário da clínica
+  fuso-horario: ${FUSO_HORARIO:America/Sao_Paulo}
+  cors:
+    # endereços do front-end que podem chamar a API pelo navegador, separados por vírgula. "*" = todos
+    origens-permitidas: ${CORS_ORIGENS:*}
 
-# Níveis de log (TRACE < DEBUG < INFO < WARN < ERROR). Mude para DEBUG para ver mais detalhes
-# do nosso código, ex.: LOGGING_LEVEL_BR_EDU_IMEPAC=DEBUG
-logging:
-  level:
-    br.edu.imepac: INFO
-
-clients:
+# -----------------------------------------------------------------------------------------------
+# Integração com o ms-administrativo (contrato: openapi-administrativo.yaml e asyncapi-administrativo.yaml)
+#
+# 1. Toda chamada leva um token do Keycloak (client credentials do client "ms-agendamento").
+#    O segredo do client quem passa é o grupo do ms-administrativo. Guarde no .env, nunca no código.
+# 2. O agendamento consulta pacientes, médicos, procedimentos, insumos, convênios e os horários de
+#    atendimento dos médicos no ms-administrativo (rotas /integracao, /procedimentos, /insumos, /disponibilidades).
+# 3. (opcional) Eventos de médico chegam por uma fila própria no RabbitMQ. Desligado por padrão.
+#
+# Endereços:
+#   fora do Docker (padrão):  ADMINISTRATIVO_URL=http://localhost:8081
+#   dentro do docker compose: ADMINISTRATIVO_URL=http://ms-administrativo:8081
+#                             KEYCLOAK_TOKEN_URI=http://keycloak:8080/realms/clinical/protocol/openid-connect/token
+#   (os nomes antigos do grupo, MS_ADMINISTRATIVO_URL e KEYCLOAK_TOKEN_URL, também funcionam)
+# Para conferir: GET http://localhost:8082/api/integracoes e GET http://localhost:8082/api/integracoes/teste
+# -----------------------------------------------------------------------------------------------
+integracao:
+  timeout: ${INTEGRACAO_TIMEOUT:3s}          # tempo máximo esperando o Keycloak ou o ms-administrativo
   administrativo:
-    url: ${ADMINISTRATIVO_URL:http://localhost:8081}
-    connect-timeout: 2s
-    read-timeout: 5s
-  # Token client credentials do Keycloak para chamar o ms-administrativo (client "ms-agendamento")
+    url: ${ADMINISTRATIVO_URL:${MS_ADMINISTRATIVO_URL:http://localhost:8081}}
   keycloak:
-    token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/clinical/protocol/openid-connect/token}
+    token-url: ${KEYCLOAK_TOKEN_URI:${KEYCLOAK_TOKEN_URL:http://localhost:8180/realms/clinical/protocol/openid-connect/token}}
     client-id: ${KEYCLOAK_CLIENT_ID:ms-agendamento}
-    # Sem valor padrão: KEYCLOAK_CLIENT_SECRET no Docker ou KEYCLOAK_AGENDAMENTO_SECRET do .env
-    client-secret: ${KEYCLOAK_CLIENT_SECRET:${KEYCLOAK_AGENDAMENTO_SECRET}}
+    # KEYCLOAK_CLIENT_SECRET no Docker; fora dele, KEYCLOAK_AGENDAMENTO_SECRET do .env da raiz
+    client-secret: ${KEYCLOAK_CLIENT_SECRET:${KEYCLOAK_AGENDAMENTO_SECRET:}}
+  eventos:
+    habilitado: ${INTEGRACAO_EVENTOS:false}
+    exchange: adm.events
+    fila: ${INTEGRACAO_EVENTOS_FILA:ms-agendamento}
+
+# RabbitMQ do docker compose do projeto (só é usado com INTEGRACAO_EVENTOS=true)
+spring.rabbitmq:
+  host: ${RABBITMQ_HOST:localhost}
+  port: ${RABBITMQ_PORT:5672}
+  username: ${RABBITMQ_USER:guest}
+  password: ${RABBITMQ_PASSWORD:guest}
+  listener:
+    simple:
+      # evento que deu erro 3 vezes é descartado (e fica no log), em vez de voltar pra fila pra sempre
+      default-requeue-rejected: false
+      retry:
+        enabled: true
+        max-attempts: 3
+
+# sem isso o /actuator/health ficaria DOWN quando o RabbitMQ não está no ar, mesmo com os eventos desligados
+management.health.rabbit.enabled: ${INTEGRACAO_EVENTOS:false}

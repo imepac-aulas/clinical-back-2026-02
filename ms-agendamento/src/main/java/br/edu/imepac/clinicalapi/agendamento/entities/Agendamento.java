@@ -1,51 +1,151 @@
 package br.edu.imepac.clinicalapi.agendamento.entities;
 
-import br.edu.imepac.clinicalapi.common.entity.BaseEntity;
-import jakarta.persistence.Column;
-import jakarta.persistence.DiscriminatorColumn;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.Inheritance;
-import jakarta.persistence.InheritanceType;
-import jakarta.persistence.Table;
-import lombok.Getter;
-import lombok.Setter;
-
+import br.edu.imepac.clinicalapi.agendamento.entities.enums.StatusAgendamento;
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
-/**
- * Agendamento genérico (diagrama: abstract Agendamento). Hoje só existe {@link Consulta};
- * Retorno e Exame seguem o mesmo padrão (tabela única, discriminador "tipo").
- * Médico e paciente pertencem ao ms-administrativo, por isso guardamos apenas os ids.
- */
-@Getter
-@Setter
 @Entity
-@Table(name = "agendamentos")
-@Inheritance(strategy = InheritanceType.SINGLE_TABLE)
-@DiscriminatorColumn(name = "tipo")
-public abstract class Agendamento extends BaseEntity {
+@Table(name = "agendamento")
+public class Agendamento {
 
-    // Guardamos só o id: médico e paciente são dados de OUTRO microserviço (outro banco),
-    // então não existe @ManyToOne nem chave estrangeira entre eles.
-    @Column(name = "medico_id", nullable = false)
-    private Long medicoId;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-    @Column(name = "paciente_id", nullable = false)
+    // pacienteId, atendenteId e convenioId são de outros microsserviços (administrativo).
+    // Guardamos só o número, por isso não tem @ManyToOne aqui.
+    @Column(nullable = false)
     private Long pacienteId;
 
-    @Column(name = "data_agendamento", nullable = false)
-    private LocalDateTime dataAgendamento;
+    @Column(nullable = false)
+    private Long atendenteId;
 
-    // STRING grava o nome ("AGENDADO") em vez do número - mais seguro se a ordem do enum mudar
+    private Long convenioId;
+
+    private String numeroCarteirinha;
+
+    @Column(nullable = false)
+    private LocalDateTime criadoEm;
+
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private StatusConsulta status;
+    @Column(nullable = false)
+    private StatusAgendamento status;
 
-    @Column(length = 500)
+    @Column(length = 1000)
     private String observacoes;
 
-    @Column(name = "numero_carteira_plano_saude", length = 50)
-    private String numeroCarteiraPlanoSaude;
+    // itens e histórico são salvos e apagados junto com o agendamento (cascade)
+    @OneToMany(mappedBy = "agendamento", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ItemAgendamento> itens = new ArrayList<>();
+
+    @OneToMany(mappedBy = "agendamento", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<HistoricoAgendamento> historico = new ArrayList<>();
+
+    public Agendamento() {
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Long getPacienteId() {
+        return pacienteId;
+    }
+
+    public void setPacienteId(Long pacienteId) {
+        this.pacienteId = pacienteId;
+    }
+
+    public Long getAtendenteId() {
+        return atendenteId;
+    }
+
+    public void setAtendenteId(Long atendenteId) {
+        this.atendenteId = atendenteId;
+    }
+
+    public Long getConvenioId() {
+        return convenioId;
+    }
+
+    public void setConvenioId(Long convenioId) {
+        this.convenioId = convenioId;
+    }
+
+    public String getNumeroCarteirinha() {
+        return numeroCarteirinha;
+    }
+
+    public void setNumeroCarteirinha(String numeroCarteirinha) {
+        this.numeroCarteirinha = numeroCarteirinha;
+    }
+
+    public LocalDateTime getCriadoEm() {
+        return criadoEm;
+    }
+
+    public void setCriadoEm(LocalDateTime criadoEm) {
+        this.criadoEm = criadoEm;
+    }
+
+    public StatusAgendamento getStatus() {
+        return status;
+    }
+
+    public void setStatus(StatusAgendamento status) {
+        this.status = status;
+    }
+
+    public String getObservacoes() {
+        return observacoes;
+    }
+
+    public void setObservacoes(String observacoes) {
+        this.observacoes = observacoes;
+    }
+
+    public List<ItemAgendamento> getItens() {
+        return itens;
+    }
+
+    public void setItens(List<ItemAgendamento> itens) {
+        this.itens = itens;
+    }
+
+    public List<HistoricoAgendamento> getHistorico() {
+        return historico;
+    }
+
+    public void setHistorico(List<HistoricoAgendamento> historico) {
+        this.historico = historico;
+    }
+
+    // se não vier preenchido, nasce AGENDADO e com a data de agora
+    @PrePersist
+    void aoCriar() {
+        if (criadoEm == null) {
+            criadoEm = LocalDateTime.now();
+        }
+        if (status == null) {
+            status = StatusAgendamento.AGENDADO;
+        }
+    }
+
+    // usar esse método pra ligar o item, senão o item fica sem o agendamento
+    public void adicionarItem(ItemAgendamento item) {
+        itens.add(item);
+        item.setAgendamento(this);
+    }
+
+    public void adicionarHistorico(HistoricoAgendamento registro) {
+        historico.add(registro);
+        registro.setAgendamento(this);
+    }
+
 }
