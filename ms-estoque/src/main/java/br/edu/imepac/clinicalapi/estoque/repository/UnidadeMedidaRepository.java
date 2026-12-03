@@ -1,0 +1,1 @@
+package br.edu.imepac.clinicalapi.estoque.repository; import br.edu.imepac.clinicalapi.estoque.estoque.UnidadeMedida; import org.springframework.data.jpa.repository.JpaRepository; import java.util.UUID; public interface UnidadeMedidaRepository extends JpaRepository<UnidadeMedida,UUID> {}

@@ -1,0 +1,17 @@
+create table tb_unidademedida (id binary(16) not null primary key, nome varchar(255) not null, sigla varchar(255) not null);
+create table tb_categoriaproduto (id binary(16) not null primary key, nome varchar(255) not null);
+create table tb_fornecedor (id binary(16) not null primary key, nome varchar(255) not null, cnpj varchar(255), telefone varchar(255), email varchar(255));
+create table tb_produto (id binary(16) not null primary key, nome varchar(255) not null, categoria_id binary(16), unidade_medida_id binary(16), estoque_minimo integer not null, ativo boolean not null);
+create table tb_compra (id binary(16) not null primary key, fornecedor_id binary(16) not null, status varchar(255) not null, data date not null);
+create table tb_itemcompra (id binary(16) not null primary key, compra_id binary(16) not null, produto_id binary(16) not null, quantidade integer not null, valor_unitario decimal(38,2) not null);
+create table tb_localestoque (id binary(16) not null primary key, nome varchar(255) not null, descricao varchar(255), localizacao varchar(255), ativo boolean not null);
+create table tb_lote_estoque (id binary(16) not null primary key, produto_id binary(16) not null, codigo_lote varchar(255) not null, data_validade date not null, saldo integer not null, quantidade_reservada integer not null, local_estoque_id binary(16) not null);
+create table tb_recebimento_compra (id binary(16) not null primary key, compra_id binary(16) not null, data_recebimento timestamp(6), observacao varchar(255));
+create table tb_item_recebimento (id binary(16) not null primary key, recebimento_compra_id binary(16), produto_id binary(16), quantidade_recebida integer);
+create table tb_movimentacao_estoque (id binary(16) not null primary key, lote_estoque_id binary(16), tipo_movimentacao varchar(255), origem_movimentacao varchar(255), quantidade integer, data_hora_movimentacao timestamp(6), justificativa varchar(255));
+create table tb_perda_descarte (id binary(16) not null primary key, lote_estoque_id binary(16), tipo_perda_descarte varchar(255), quantidade integer, data_hora_registro timestamp(6), justificativa varchar(255));
+create table kit_procedimento (id binary(16) not null primary key, nome varchar(120) not null, descricao varchar(500), ativo boolean not null);
+create table item_kit (id binary(16) not null primary key, kit_procedimento_id binary(16) not null, produto_id binary(16) not null, quantidade decimal(15,3) not null, constraint uk_item_kit_kit_produto unique(kit_procedimento_id,produto_id));
+create table reserva_estoque (id binary(16) not null primary key, agendamento_id binary(16) not null, solicitante_id binary(16) not null, criada_em timestamp(6) not null, expira_em timestamp(6) not null, status varchar(20) not null);
+create table item_reserva (id binary(16) not null primary key, reserva_id binary(16) not null, produto_id binary(16) not null, quantidade decimal(15,3) not null);
+create table alocacao_reserva_lote (id binary(16) not null primary key, item_reserva_id binary(16) not null, lote_estoque_id binary(16) not null, quantidade_alocada decimal(15,3) not null);

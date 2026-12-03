@@ -1,0 +1,3 @@
+package br.edu.imepac.clinicalapi.estoque.estoque;
+import jakarta.persistence.*; import lombok.*; import java.util.UUID;
+@Entity @Getter @Setter @NoArgsConstructor @Table(name="tb_produto") public class Produto { @Id @GeneratedValue(strategy=GenerationType.UUID) private UUID id; @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=255) private String nome; private UUID categoriaId; private UUID unidadeMedidaId; @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.PositiveOrZero private Integer estoqueMinimo=0; @jakarta.validation.constraints.NotNull private Boolean ativo=true; }

@@ -1,0 +1,3 @@
+package br.edu.imepac.clinicalapi.estoque.estoque;
+import jakarta.persistence.*; import lombok.*; import java.util.UUID;
+@Entity @Getter @Setter @NoArgsConstructor @Table(name="tb_fornecedor") public class Fornecedor { @Id @GeneratedValue(strategy=GenerationType.UUID) private UUID id; @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=255) private String nome; @jakarta.validation.constraints.Size(max=255) @org.hibernate.validator.constraints.br.CNPJ private String cnpj; @jakarta.validation.constraints.Size(max=255) private String telefone; @jakarta.validation.constraints.Email @jakarta.validation.constraints.Size(max=255) private String email; }
